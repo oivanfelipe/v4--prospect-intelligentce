@@ -348,3 +348,26 @@ def test_stage_website_browser_failure_falls_back_to_http(db, company, site, mon
     assert out.state == StageState.concluida
     assert out.data["navegador"].startswith("indisponível")
     assert company.marketing_maturity == 3
+
+
+def test_crawler_falls_back_to_www_when_apex_fails(db, make_company, monkeypatch):
+    """Domínio sem www que não responde: o crawler deve tentar www.<domínio>."""
+    import httpx
+
+    from app.services import crawler
+
+    html = "<html><head><title>Home</title></head><body><h1>Empresa</h1><p>" + "texto " * 100 + "</p></body></html>"
+
+    def fake_get(url, **kw):
+        if "://www." in url:
+            if url.endswith("robots.txt"):
+                return httpx.Response(404, request=httpx.Request("GET", url))
+            return httpx.Response(200, headers={"content-type": "text/html"}, content=html.encode(),
+                                  request=httpx.Request("GET", url))
+        raise httpx.ConnectTimeout("timeout", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(crawler, "safe_get", fake_get)
+    c = make_company(name="Apex", domain="apex-exemplo.com.br")
+    result = crawler.crawl(db, c)
+    assert result.final_home_url and "www.apex-exemplo.com.br" in result.final_home_url
+    assert result.pages

@@ -319,21 +319,30 @@ def crawl(db: Session, company: Company) -> CrawlResult:
     s = get_settings()
     result = CrawlResult()
     host = (company.domain or "").strip().lower()
-    base = f"https://{host}/"
     base_reg = registrable_domain(host)
 
-    rp = _load_robots(base, result)
-    limit = s.crawler_max_pages if rp is not None else min(s.crawler_max_pages, CONSERVATIVE_LIMIT)
-    if rp is not None and not rp.can_fetch(s.crawler_user_agent, base):
-        result.blocked_by_robots = True
-        result.errors.append({"url": base, "kind": "robots", "detail": "bloqueado por robots.txt"})
-        return result
-
-    home = _fetch_html(base)
-    if home.kind is not None:
-        result.errors.append({"url": base, "kind": home.kind, "detail": home.detail})
+    # muitos sites só respondem em www. (ou só em http); tenta variantes até a home responder.
+    # robots.txt de cada variante é consultado ANTES de buscar a home.
+    bare = host[4:] if host.startswith("www.") else host
+    bases = list(dict.fromkeys([f"https://{host}/", f"https://www.{bare}/", f"https://{bare}/", f"http://{host}/"]))
+    home, base, rp, attempts = None, bases[0], None, []
+    for candidate in bases:
+        result.robots_txt, result.robots_unknown = None, False
+        rp = _load_robots(candidate, result)
+        if rp is not None and not rp.can_fetch(s.crawler_user_agent, candidate):
+            result.blocked_by_robots = True
+            result.errors = [{"url": candidate, "kind": "robots", "detail": "bloqueado por robots.txt"}]
+            return result
+        f = _fetch_html(candidate)
+        if f.kind is None:
+            home, base = f, candidate
+            break
+        attempts.append({"url": candidate, "kind": f.kind, "detail": f.detail})
+    if home is None:
+        result.errors = attempts
         _raise_if_transient(result)
         return result
+    limit = s.crawler_max_pages if rp is not None else min(s.crawler_max_pages, CONSERVATIVE_LIMIT)
 
     final_url = normalize_page_url(str(home.resp.request.url)) or base
     result.final_home_url = final_url

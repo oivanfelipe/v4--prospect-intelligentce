@@ -373,8 +373,9 @@ def _same_site(url: str, domain: str) -> bool:
 def _discover_site(db: Session, company: Company, diag: dict[str, Any]) -> dict[str, list[str]]:
     domain = company.domain
     home = None
-    for scheme in ("https", "http"):
-        home = _fetch_page(db, f"{scheme}://{domain}/")
+    bare = domain[4:] if domain.startswith("www.") else domain
+    for url in dict.fromkeys([f"https://{domain}/", f"https://www.{bare}/", f"http://{domain}/"]):
+        home = _fetch_page(db, url)
         if home:
             break
     if home is None:

@@ -82,7 +82,10 @@ def safe_get(url: str, *, timeout: float | None = None, max_bytes: int | None = 
                     if size > max_bytes:
                         break
                     chunks.append(chunk)
-                resp = httpx.Response(r.status_code, headers=r.headers, content=b"".join(chunks),
+                # iter_bytes() já descomprime: remover content-encoding/length evita decodificar de novo
+                hdrs_out = [(k, v) for k, v in r.headers.multi_items()
+                            if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+                resp = httpx.Response(r.status_code, headers=hdrs_out, content=b"".join(chunks),
                                       request=r.request)
                 return resp
     raise httpx.TooManyRedirects("redirects demais", request=None)

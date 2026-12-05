@@ -182,3 +182,14 @@ def test_identify_is_idempotent_on_rerun(db, make_company, rx, stubs):
     db.expire_all()
     assert db.scalar(select(func.count(CompanyIdentifier.id)).where(CompanyIdentifier.company_id == c.id)) == n_ident
     assert db.scalar(select(func.count(CompanyAddress.id)).where(CompanyAddress.company_id == c.id)) <= 1
+
+
+def test_intelligence_skipped_without_minimum_data(db, make_company, monkeypatch):
+    from app.enums import Stage
+    from app.pipeline import orchestrator
+    c = make_company(name="Sem Dados")
+    ok, reason = orchestrator._gate(db, c, Stage.intelligence)
+    assert ok is False and "insuficientes" in reason
+    c.profile.cadastral = {"cnpj": "19131243000197"}
+    db.commit()
+    assert orchestrator._gate(db, c, Stage.intelligence)[0] is True
