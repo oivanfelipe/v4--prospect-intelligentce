@@ -647,7 +647,7 @@ def upgrade() -> None:
     sa.Column('heading', sa.String(length=500), nullable=True),
     sa.Column('text', sa.Text(), nullable=False),
     sa.Column('token_estimate', sa.Integer(), nullable=False),
-    sa.Column('tsv', postgresql.TSVECTOR(), sa.Computed("to_tsvector('portuguese'::regconfig, immutable_unaccent(coalesce(heading || ' ' || text, '')))", persisted=True), nullable=False),
+    sa.Column('tsv', postgresql.TSVECTOR(), sa.Computed("to_tsvector('portuguese'::regconfig, immutable_unaccent(coalesce(heading, '') || ' ' || coalesce(text, '')))", persisted=True), nullable=False),
     sa.ForeignKeyConstraint(['document_id'], ['knowledge_documents.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id')
     )

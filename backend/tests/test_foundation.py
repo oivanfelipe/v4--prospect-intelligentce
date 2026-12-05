@@ -66,3 +66,20 @@ def test_queue_recovers_expired_lease(db, make_company):
     t.lease_until = datetime.now(UTC) - timedelta(seconds=1)
     db.commit()
     assert queue.recover_stale(db) == 1
+
+
+def test_safe_get_gzip_body_is_readable(monkeypatch):
+    """Regressão: resposta gzip não pode gerar DecodingError ao ler .text."""
+    import gzip
+
+    import httpx
+    import respx
+
+    from app.services import http as h
+    monkeypatch.setattr(h, "assert_public_url", lambda url: None)
+    body = gzip.compress("<html>olá</html>".encode())
+    with respx.mock:
+        respx.get("https://exemplo.com.br/").mock(return_value=httpx.Response(
+            200, headers={"content-encoding": "gzip", "content-type": "text/html"}, content=body))
+        r = h.safe_get("https://exemplo.com.br/")
+    assert "olá" in r.text

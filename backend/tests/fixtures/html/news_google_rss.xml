@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>"Metalúrgica Exemplo" - Google Notícias</title>
+    <link>https://news.google.com/search?q=Metal%C3%BArgica%20Exemplo</link>
+    <item>
+      <title>Metalúrgica Exemplo inaugura nova fábrica em Sorocaba - Jornal Industrial</title>
+      <link>https://news.google.com/rss/articles/CBMiAAA1</link>
+      <pubDate>Mon, 30 Nov 2026 10:00:00 GMT</pubDate>
+      <description>&lt;a href="https://news.google.com/x"&gt;Metalúrgica Exemplo inaugura nova fábrica&lt;/a&gt; com investimento de R$ 20 milhões.</description>
+      <source url="https://jornalindustrial.example">Jornal Industrial</source>
+    </item>
+    <item>
+      <title>Exemplo Esporte Clube vence o campeonato estadual - Portal Esportivo</title>
+      <link>https://news.google.com/rss/articles/CBMiAAA2</link>
+      <pubDate>Tue, 01 Dec 2026 08:00:00 GMT</pubDate>
+      <description>Time de futebol conquista o título.</description>
+      <source url="https://portalesportivo.example">Portal Esportivo</source>
+    </item>
+    <item>
+      <title>Metalúrgica Exemplo anuncia novo diretor comercial - Valor Econômico</title>
+      <link>https://news.google.com/rss/articles/CBMiAAA3</link>
+      <pubDate>Fri, 04 Dec 2026 09:00:00 GMT</pubDate>
+      <description>A empresa nomeia um novo diretor comercial para a região Sudeste.</description>
+      <source url="https://valor.example">Valor Econômico</source>
+    </item>
+    <item>
+      <title>Metalúrgica Exemplo fornece peças para licitação federal - Diário Oficial</title>
+      <link>https://news.google.com/rss/articles/CBMiAAA4</link>
+      <pubDate>Wed, 02 Jan 2019 09:00:00 GMT</pubDate>
+      <description>Contrato de fornecimento antigo.</description>
+      <source url="https://diario.example">Diário Oficial</source>
+    </item>
+  </channel>
+</rss>

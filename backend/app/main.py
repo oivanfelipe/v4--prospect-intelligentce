@@ -33,6 +33,22 @@ def bootstrap_admin() -> None:
         db.close()
 
 
+def seed_defaults() -> None:
+    """Seeds idempotentes (só inserem se vazio): referências de segmento e conhecimento institucional."""
+    db = SessionLocal()
+    try:
+        from app.seeds.knowledge_seed import seed_knowledge
+        from app.seeds.segment_references import seed_segment_references
+        seed_segment_references(db)
+        seed_knowledge(db)
+        db.commit()
+    except Exception:  # noqa: BLE001 — não impede a API de subir
+        db.rollback()
+        log.exception("falha no seed inicial")
+    finally:
+        db.close()
+
+
 def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(title="V4 Sales Intelligence", version="0.1.0",
@@ -61,6 +77,7 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     def _startup():
         bootstrap_admin()
+        seed_defaults()
 
     return app
 

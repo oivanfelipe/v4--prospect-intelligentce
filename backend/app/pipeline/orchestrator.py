@@ -43,8 +43,9 @@ def _integration_enabled(stage: Stage) -> bool:
 
 def _gate(db: Session, company: Company, stage: Stage) -> tuple[bool, str | None]:
     """Retorna (executar?, motivo_se_ignorado)."""
+    # prioridade manual NÃO ignora critérios eliminatórios: só a reclassificação (nova evidência/decisão admin) libera
     if company.qualification_status in (QualificationStatus.desqualificada.value, QualificationStatus.suspensa.value) \
-            and stage not in (Stage.identify, Stage.qualify_financial) and not company.manual_priority:
+            and stage not in (Stage.identify, Stage.qualify_financial):
         return False, f"empresa {company.qualification_status}"
     if stage == Stage.website and not company.domain:
         return False, "sem domínio conhecido"
@@ -57,7 +58,20 @@ def _gate(db: Session, company: Company, stage: Stage) -> tuple[bool, str | None
         if company.processing_priority < float(get_setting(db, "processing.min_priority_for_demand")) \
                 and not company.manual_priority:
             return False, "prioridade abaixo do limiar de demanda"
+    if stage == Stage.intelligence and not _has_minimum_data(db, company):
+        return False, "dados insuficientes para análise (sem cadastro e sem site analisado)"
     return True, None
+
+
+def _has_minimum_data(db: Session, company: Company) -> bool:
+    """Evita gastar cota de IA sem matéria-prima: exige dados cadastrais ou páginas do site coletadas."""
+    from sqlalchemy import exists, select
+
+    from app.models import WebsitePage
+    if company.profile is not None and (company.profile.cadastral or {}):
+        return True
+    return bool(db.scalar(select(exists().where(WebsitePage.company_id == company.id,
+                                                  WebsitePage.text_excerpt.is_not(None)))))
 
 
 def _apply_financial_gate(db: Session, company: Company) -> bool:

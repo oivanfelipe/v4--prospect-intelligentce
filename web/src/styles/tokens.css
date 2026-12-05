@@ -1,0 +1,123 @@
+/*
+ * Tokens V4 Sales Intelligence.
+ * Fonte única de cor, tipografia, raio e sombra. Componentes usam apenas classes
+ * geradas a partir destes tokens (bg-v4-red, bg-v4-red-dark, bg-graphite...). Nunca hex direto.
+ * Documentação: docs/DESIGN_SYSTEM.md
+ */
+
+:root {
+  /* Marca */
+  --v4-red: #ff0000; /* ações de destaque, navegação ativa, foco, acentos. Não usar como fundo de texto branco (contraste 4.0:1) */
+  --v4-red-dark: #cc0000; /* fundo de botão primário, hover de link (texto branco: 5.9:1) */
+  --v4-red-deeper: #a30000; /* hover do botão primário */
+  --v4-red-tint: #fff0f0; /* fundo de destaque suave (ex.: oportunidade principal) */
+
+  /* Neutros */
+  --black: #000000;
+  --graphite: #141414; /* sidebar */
+  --gray-900: #1c1c1c; /* texto principal */
+  --gray-700: #404040; /* texto secundário forte */
+  --gray-500: #737373; /* texto auxiliar (texto-muted, 4.7:1 sobre branco) */
+  --gray-400: #a3a3a3; /* bordas fortes de controles (não é texto) */
+  --gray-300: #d4d4d4; /* bordas de controles */
+  --gray-200: #e5e5e5; /* linhas e divisórias (--border) */
+  --gray-100: #efefef; /* hover de linha */
+  --gray-50: #f5f5f5; /* fundo secundário */
+  --white: #ffffff;
+
+  --border: var(--gray-200);
+  --text-muted: var(--gray-500);
+
+  /* Semânticas (cor sólida) */
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --info: #2563eb;
+  --neutral: #9ca3af;
+
+  /* Semânticas em tint + texto escuro (AA sobre o tint) */
+  --success-soft: #e8f7ee;
+  --success-ink: #14532d;
+  --success-line: #b7e4c7;
+  --warning-soft: #fdf3e1;
+  --warning-ink: #854d0e;
+  --warning-line: #f5d28a;
+  --danger-soft: #fdecec;
+  --danger-ink: #991b1b;
+  --danger-line: #f5b5b5;
+  --info-soft: #eaf1fe;
+  --info-ink: #1e40af;
+  --info-line: #b8ccf7;
+  --neutral-soft: #f1f2f4;
+  --neutral-ink: #4b5563;
+  --neutral-line: #d6d9de;
+
+  /* Forma: raio moderado, sombras quase nulas */
+  --radius: 6px;
+  --shadow-pop: 0 4px 12px rgb(0 0 0 / 0.08);
+  --shadow-sheet: -8px 0 24px rgb(0 0 0 / 0.08);
+
+  /* Tipografia */
+  --font-sans-stack: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono-stack: var(--font-plex-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Densidade */
+  --row-h: 40px;
+  --header-h: 40px;
+  --sidebar-w: 232px;
+  --topbar-h: 52px;
+  --focus-ring: 0 0 0 2px var(--white), 0 0 0 4px var(--v4-red);
+}
+
+@theme inline {
+  --font-sans: var(--font-sans-stack);
+  --font-mono: var(--font-mono-stack);
+
+  --color-v4-red: var(--v4-red);
+  --color-v4-red-dark: var(--v4-red-dark);
+  --color-v4-red-deeper: var(--v4-red-deeper);
+  --color-v4-red-tint: var(--v4-red-tint);
+
+  --color-black: var(--black);
+  --color-graphite: var(--graphite);
+  --color-gray-900: var(--gray-900);
+  --color-gray-700: var(--gray-700);
+  --color-gray-500: var(--gray-500);
+  --color-gray-400: var(--gray-400);
+  --color-gray-300: var(--gray-300);
+  --color-gray-200: var(--gray-200);
+  --color-gray-100: var(--gray-100);
+  --color-gray-50: var(--gray-50);
+  --color-white: var(--white);
+
+  --color-border: var(--border);
+  --color-muted: var(--text-muted);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-neutral: var(--neutral);
+
+  --color-success-soft: var(--success-soft);
+  --color-success-ink: var(--success-ink);
+  --color-success-line: var(--success-line);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-ink: var(--warning-ink);
+  --color-warning-line: var(--warning-line);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-line: var(--danger-line);
+  --color-info-soft: var(--info-soft);
+  --color-info-ink: var(--info-ink);
+  --color-info-line: var(--info-line);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-neutral-ink: var(--neutral-ink);
+  --color-neutral-line: var(--neutral-line);
+
+  /* rounded-md = 6px (raio padrão V4); rounded-sm = 4px */
+  --radius-md: 6px;
+  --radius-sm: 4px;
+  --shadow-pop: 0 4px 12px rgb(0 0 0 / 0.08);
+  --shadow-sheet: -8px 0 24px rgb(0 0 0 / 0.08);
+}
