@@ -111,6 +111,7 @@ def cache_put(db: Session, provider: str, request: str, body: Any, *, days: floa
     else:
         db.add(HttpCache(key=key, provider=provider, request=request[:2000], body=body,
                          status_code=status_code, expires_at=expires))
+    db.flush()
 
 
 def record_usage(db: Session, provider: str, *, model: str | None = None, company_id=None, stage: str | None = None,
@@ -119,3 +120,4 @@ def record_usage(db: Session, provider: str, *, model: str | None = None, compan
     db.add(ApiUsage(provider=provider, model=model, company_id=company_id, stage=stage, tokens_in=tokens_in,
                     tokens_out=tokens_out, status_code=status_code, cached=cached,
                     duration_ms=int((time.monotonic() - started) * 1000) if started else None))
+    db.flush()  # sessão tem autoflush=False; o rate limiter consulta ApiUsage na mesma transação

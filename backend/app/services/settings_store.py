@@ -30,12 +30,26 @@ DEFAULTS: dict[str, Any] = {
     "llm.max_output_tokens": 1400,
     "llm.safety_margin": 0.15,
     "llm.daily_token_budget_per_model": 200_000,
+    "llm.default_tpm": 8000,  # limite de tokens/minuto usado até o primeiro header da Groq
+    "llm.default_rpd": 1000,  # limite de requisições/dia usado até o primeiro header da Groq
+    "llm.reasoning_effort": "low",  # gpt-oss: reduz raciocínio oculto (que também consome max_tokens)
+    "lab.min_sample_for_conclusions": 30,
+    "lab.auto_sample_score": 80,
+    "lab.new_prompt_sample_size": 5,
+    "export.max_rows": 5000,
     "cache.keyword_days": 90,
     "cache.cnpj_days": 180,
     "cache.website_days": 30,
+    "demand.uf_geo_targets": {},  # UF -> geoTargetConstant id do Google Ads (ex.: {"SP": 1234}); vazio = só Brasil
     "lab.sample_rate": 0.10,
     "matching.weights": {"desafio": 30, "modelo": 25, "segmento": 20, "solucao": 15, "resultados": 10},
     "matching.min_score": 45,
+    # módulo B (identificação, financeiro, ticket)
+    "identify.min_confidence": 0.75,  # aceite automático de CNPJ
+    "identify.min_margin": 0.25,  # vantagem sobre o 2º candidato
+    "financial.signal_capital_min": 1_000_000,  # sinal fraco (nunca faturamento)
+    "financial.signal_min_age_years": 5,
+    "ticket.avg_ticket_thresholds": {"muito_alto": 50_000, "alto": 10_000, "medio": 1_000},
 }
 
 

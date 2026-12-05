@@ -43,8 +43,9 @@ def _integration_enabled(stage: Stage) -> bool:
 
 def _gate(db: Session, company: Company, stage: Stage) -> tuple[bool, str | None]:
     """Retorna (executar?, motivo_se_ignorado)."""
+    # prioridade manual NÃO ignora critérios eliminatórios: só a reclassificação (nova evidência/decisão admin) libera
     if company.qualification_status in (QualificationStatus.desqualificada.value, QualificationStatus.suspensa.value) \
-            and stage not in (Stage.identify, Stage.qualify_financial) and not company.manual_priority:
+            and stage not in (Stage.identify, Stage.qualify_financial):
         return False, f"empresa {company.qualification_status}"
     if stage == Stage.website and not company.domain:
         return False, "sem domínio conhecido"
