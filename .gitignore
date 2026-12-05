@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+backend/data/
+node_modules/
+web/.next/
+web/out/
+*.log
+.pytest_cache/
+.ruff_cache/
+secrets/
+google-ads.yaml
+service-account*.json

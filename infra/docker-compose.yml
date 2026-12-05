@@ -1,0 +1,54 @@
+# Stack isolada: rede, volumes e nomes próprios (prefixo v4si_). Não interfere em outras aplicações da VPS.
+name: v4si
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: v4si_db
+    environment:
+      POSTGRES_DB: v4si
+      POSTGRES_USER: v4si
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
+    volumes: [v4si_pgdata:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U v4si"], interval: 10s, retries: 5}
+    mem_limit: 768m
+    restart: unless-stopped
+    networks: [v4si_net]
+
+  api:
+    build: {context: ../backend}
+    container_name: v4si_api
+    env_file: ../.env
+    depends_on: {db: {condition: service_healthy}}
+    volumes: [v4si_uploads:/app/data, ../secrets:/secrets:ro]
+    mem_limit: 512m
+    restart: unless-stopped
+    networks: [v4si_net]
+
+  worker:
+    build: {context: ../backend}
+    container_name: v4si_worker
+    command: ["python", "-m", "app.pipeline.worker"]
+    env_file: ../.env
+    depends_on: {db: {condition: service_healthy}, api: {condition: service_started}}
+    volumes: [v4si_uploads:/app/data, ../secrets:/secrets:ro]
+    mem_limit: 1g
+    restart: unless-stopped
+    networks: [v4si_net]
+
+  web:
+    build: {context: ../web}
+    container_name: v4si_web
+    environment:
+      API_INTERNAL_URL: http://api:8000
+    depends_on: [api]
+    ports: ["127.0.0.1:3100:3000"]   # exposto só localmente; publicar via proxy reverso/Cloudflare Tunnel
+    mem_limit: 384m
+    restart: unless-stopped
+    networks: [v4si_net]
+
+volumes:
+  v4si_pgdata:
+  v4si_uploads:
+
+networks:
+  v4si_net:
