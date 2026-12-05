@@ -51,7 +51,7 @@ class KnowledgeChunk(Base):
     heading: Mapped[str | None] = mapped_column(String(500))
     text: Mapped[str] = mapped_column(Text)
     token_estimate: Mapped[int] = mapped_column(Integer, default=0)
-    tsv: Mapped[Any] = mapped_column(TSVECTOR, Computed(TSV.format(col="heading || ' ' || text"), persisted=True))
+    tsv: Mapped[Any] = mapped_column(TSVECTOR, Computed(TSV.format(col="coalesce(heading, '') || ' ' || text"), persisted=True))
     __table_args__ = (Index("ix_knowledge_chunks_tsv", "tsv", postgresql_using="gin"),)
 
 
