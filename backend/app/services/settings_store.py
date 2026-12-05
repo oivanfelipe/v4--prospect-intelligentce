@@ -46,6 +46,7 @@ DEFAULTS: dict[str, Any] = {
     "cache.website_days": 30,
     "demand.uf_geo_targets": {},  # UF -> geoTargetConstant id do Google Ads (ex.: {"SP": 1234}); vazio = só Brasil
     "lab.sample_rate": 0.10,
+    "cases.sync_interval_hours": 6,  # 0 desativa a sincronização automática
     "matching.weights": {"desafio": 30, "modelo": 25, "segmento": 20, "solucao": 15, "resultados": 10},
     "matching.min_score": 45,
     # módulo B (identificação, financeiro, ticket)
