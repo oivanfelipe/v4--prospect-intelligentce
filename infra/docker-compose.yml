@@ -15,7 +15,7 @@ services:
     networks: [v4si_net]
 
   api:
-    build: {context: ../backend}
+    build: {context: .., dockerfile: backend/Dockerfile}
     container_name: v4si_api
     env_file: ../.env
     depends_on: {db: {condition: service_healthy}}
@@ -25,7 +25,7 @@ services:
     networks: [v4si_net]
 
   worker:
-    build: {context: ../backend}
+    build: {context: .., dockerfile: backend/Dockerfile}
     container_name: v4si_worker
     command: ["python", "-m", "app.pipeline.worker"]
     env_file: ../.env
