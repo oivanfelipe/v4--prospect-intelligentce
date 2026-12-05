@@ -23,7 +23,7 @@ def _company_or_404(db: Session, company_id: uuid.UUID) -> Company:
     return company
 
 
-def _report_out(report: IntelligenceReport) -> dict:
+def report_out(report: IntelligenceReport) -> dict:
     return {
         "report_id": report.id, "version": report.version, "is_current": report.is_current,
         "review_status": report.review_status, "model": report.model, "prompt_version": report.prompt_version,
@@ -40,7 +40,7 @@ def get_intelligence(company_id: uuid.UUID, db: Session = Depends(get_db), _user
     report = intelligence.current_report(db, company.id)
     if report is None:
         raise HTTPException(404, "Relatório de inteligência ainda não gerado")
-    return _report_out(report)
+    return report_out(report)
 
 
 @router.get("/companies/{company_id}/intelligence/versions")

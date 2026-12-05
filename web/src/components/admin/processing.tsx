@@ -40,6 +40,8 @@ export function ProcessingAdmin() {
 
   const o = overview.data;
   const s = settings.data ?? {};
+  const limiters = usage.data?.limiters ?? [];
+  const consumo = usage.data?.consumo ?? [];
 
   return (
     <div className="space-y-7 p-6">
@@ -69,19 +71,29 @@ export function ProcessingAdmin() {
             ))}
           </dl>
         )}
+        {o && (
+          <p className="mt-3 text-[12.5px] text-gray-700">
+            Prontas hoje: <span className="font-medium text-gray-900">{formatInt(o.ready_today)}</span> de {formatInt(o.daily_ready_target)} · aguardando cota:{" "}
+            <span className="font-medium text-gray-900">{formatInt(o.waiting_quota)}</span>
+          </p>
+        )}
       </Section>
 
       <div className="grid gap-7 xl:grid-cols-[minmax(0,1fr)_340px]">
         <TasksTable />
-        <Section title="Limites e meta diária" description="Valores editáveis. Alterações valem a partir da próxima tarefa.">
+        <Section title="Metas e limites" description="Valores editáveis. Alterações valem a partir da próxima tarefa.">
           {settings.isPending ? (
             <BlockSkeleton lines={4} />
           ) : (
             <SettingsCard
               fields={[
-                { key: "processamento.limite_diario_groq", label: "Limite diário de tokens (Groq)", type: "number", value: num(s["processamento.limite_diario_groq"]) },
-                { key: "processamento.meta_diaria_prontas", label: "Meta diária de empresas prontas", type: "number", value: num(s["processamento.meta_diaria_prontas"]) },
-                { key: "processamento.concorrencia", label: "Tarefas simultâneas", type: "number", value: num(s["processamento.concorrencia"], 2) },
+                { key: "processing.daily_ready_target", label: "Meta diária de empresas prontas", type: "number", value: num(s["processing.daily_ready_target"]), min: 0 },
+                { key: "processing.manual_boost", label: "Impulso de prioridade manual", type: "number", value: num(s["processing.manual_boost"]), min: 0 },
+                { key: "processing.aging_points_per_day", label: "Pontos de envelhecimento por dia", type: "number", value: num(s["processing.aging_points_per_day"]), min: 0, step: 0.1 },
+                { key: "processing.min_priority_for_signals", label: "Prioridade mínima para notícias e vagas", type: "number", value: num(s["processing.min_priority_for_signals"]), min: 0, max: 100 },
+                { key: "processing.min_priority_for_demand", label: "Prioridade mínima para demanda", type: "number", value: num(s["processing.min_priority_for_demand"]), min: 0, max: 100 },
+                { key: "processing.min_priority_for_intelligence", label: "Prioridade mínima para inteligência", type: "number", value: num(s["processing.min_priority_for_intelligence"]), min: 0, max: 100 },
+                { key: "llm.daily_token_budget_per_model", label: "Orçamento diário de tokens por modelo", type: "number", value: num(s["llm.daily_token_budget_per_model"]), min: 0 },
               ]}
             />
           )}
@@ -93,6 +105,8 @@ export function ProcessingAdmin() {
         <Section title="Consumo por provedor e modelo (14 dias)">
           {usage.isPending ? (
             <BlockSkeleton lines={5} />
+          ) : consumo.length === 0 ? (
+            <EmptyState title="Nenhum consumo registrado" description="Chamadas a provedores aparecem aqui conforme o processamento roda." />
           ) : (
             <TableWrap maxHeight="320px" className="rounded-md border border-gray-200">
               <DataTable aria-label="Consumo por provedor e modelo">
@@ -103,18 +117,20 @@ export function ProcessingAdmin() {
                     <TH>Modelo</TH>
                     <TH className="text-right">Chamadas</TH>
                     <TH className="text-right">Tokens (ent./saída)</TH>
-                    <TH className="text-right">Custo</TH>
+                    <TH className="text-right">Erros 429</TH>
+                    <TH className="text-right">Cache</TH>
                   </tr>
                 </THead>
                 <tbody>
-                  {(usage.data?.rows ?? []).map((r, i) => (
-                    <TR key={`${r.day}-${r.model}-${i}`}>
-                      <TD className="tabular-nums">{r.day}</TD>
-                      <TD>{providerLabel[r.provider] ?? r.provider}</TD>
-                      <TD className="font-mono text-[12.5px]">{r.model}</TD>
-                      <TD className="text-right tabular-nums">{formatInt(r.calls)}</TD>
+                  {consumo.map((r, i) => (
+                    <TR key={`${r.dia}-${r.provedor}-${r.modelo}-${i}`}>
+                      <TD className="tabular-nums">{r.dia}</TD>
+                      <TD>{providerLabel[r.provedor] ?? r.provedor}</TD>
+                      <TD className="font-mono text-[12.5px]">{r.modelo ?? "—"}</TD>
+                      <TD className="text-right tabular-nums">{formatInt(r.chamadas)}</TD>
                       <TD className="text-right tabular-nums">{formatInt(r.tokens_in)} / {formatInt(r.tokens_out)}</TD>
-                      <TD className="text-right tabular-nums">{r.cost_brl.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</TD>
+                      <TD className="text-right tabular-nums">{formatInt(r.erros_429)}</TD>
+                      <TD className="text-right tabular-nums">{formatInt(r.cache)}</TD>
                     </TR>
                   ))}
                 </tbody>
@@ -123,28 +139,25 @@ export function ProcessingAdmin() {
           )}
         </Section>
         <Section title="Limitador de taxa" description="Estado atual por provedor. Cota esgotada reagenda a tarefa; não gera custo.">
-          <ul className="divide-y divide-gray-200 border-y border-gray-200">
-            {(usage.data?.rate_limiter ?? []).map((r) => (
-              <li key={r.provider} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <StatusDot
-                  tone={r.state === "ok" ? "success" : r.state === "limitado" ? "warning" : "danger"}
-                  label={`${providerLabel[r.provider] ?? r.provider}: ${r.state === "ok" ? "dentro do limite" : r.state === "limitado" ? "limitado" : "pausado"}`}
-                />
-                {r.retry_at && <span className="text-[12.5px] text-gray-700">nova tentativa às {formatDateTime(r.retry_at)}</span>}
-              </li>
-            ))}
-          </ul>
-          <h4 className="mt-5 mb-2 text-[13px] font-semibold">Uso frente aos limites</h4>
-          <ul className="space-y-2 text-[13px]">
-            {(usage.data?.limits ?? []).map((l) => (
-              <li key={`${l.provider}-${l.model}`} className="flex justify-between gap-2">
-                <span className="font-mono text-[12.5px]">{l.model}</span>
-                <span className="tabular-nums">
-                  {formatInt(l.used)} / {formatInt(l.limit)} por {l.window}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {limiters.length === 0 ? (
+            <p className="text-[13px] text-gray-700">Nenhum provedor com estado registrado ainda.</p>
+          ) : (
+            <ul className="divide-y divide-gray-200 border-y border-gray-200">
+              {limiters.map((l) => {
+                const blocked = !!l.blocked_until;
+                return (
+                  <li key={l.key} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <StatusDot tone={blocked ? "danger" : "success"} label={`${l.key}: ${blocked ? "limitado" : "dentro do limite"}`} />
+                    <span className="text-[12.5px] text-gray-700 tabular-nums">
+                      {blocked
+                        ? `nova tentativa às ${formatDateTime(l.blocked_until)}`
+                        : `req. restantes: ${l.remaining_requests ?? "—"} · tokens restantes: ${l.remaining_tokens == null ? "—" : formatInt(l.remaining_tokens)}`}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Section>
       </div>
     </div>
@@ -165,7 +178,7 @@ function TasksTable() {
     placeholderData: (prev) => prev,
   });
   const act = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: "retry" | "cancel" }) => api(`/processing/tasks/${id}/${action}`, { method: "POST" }),
+    mutationFn: ({ id, action }: { id: number; action: "retry" | "cancel" }) => api(`/processing/tasks/${id}/${action}`, { method: "POST" }),
     onSuccess: () => {
       setCancelTarget(null);
       qc.invalidateQueries({ queryKey: ["processing"] });
@@ -192,7 +205,7 @@ function TasksTable() {
                 <TH>Etapa</TH>
                 <TH>Status</TH>
                 <TH className="text-right">Tentativas</TH>
-                <TH>Provedor / modelo</TH>
+                <TH className="text-right">Prioridade</TH>
                 <TH>Último erro</TH>
                 <TH>Ações</TH>
               </tr>
@@ -200,23 +213,23 @@ function TasksTable() {
             <tbody>
               {list.data!.items.map((t) => (
                 <TR key={t.id}>
-                  <TD className="max-w-[180px] truncate font-medium">{t.company_name}</TD>
-                  <TD>{stageLabel[t.stage]}</TD>
+                  <TD className="max-w-[180px] truncate font-medium">{t.company_name ?? "—"}</TD>
+                  <TD>{stageLabel[t.stage] ?? t.stage}</TD>
                   <TD>
                     <Badge tone={taskTone[t.status]}>{taskStatusLabel[t.status]}</Badge>
                   </TD>
-                  <TD className="text-right tabular-nums">{t.attempts}</TD>
-                  <TD className="text-[12.5px] text-gray-700">{[t.provider && providerLabel[t.provider], t.model].filter(Boolean).join(" · ") || "—"}</TD>
+                  <TD className="text-right tabular-nums">{t.attempts}/{t.max_attempts}</TD>
+                  <TD className="text-right tabular-nums">{formatInt(Math.round(t.priority))}</TD>
                   <TD className="max-w-[220px] truncate text-[12.5px] text-danger-ink" title={t.last_error ?? undefined}>{t.last_error ?? "—"}</TD>
                   <TD>
                     <div className="flex gap-1">
                       {(t.status === "failed" || t.status === "cancelled") && (
-                        <Button variant="ghost" size="sm" onClick={() => act.mutate({ id: t.id, action: "retry" })} aria-label={`Tentar de novo ${t.company_name}`}>
+                        <Button variant="ghost" size="sm" onClick={() => act.mutate({ id: t.id, action: "retry" })} aria-label={`Tentar de novo ${t.company_name ?? "tarefa"}`}>
                           <RotateCcw className="size-3.5" aria-hidden="true" /> Repetir
                         </Button>
                       )}
                       {(t.status === "queued" || t.status === "waiting_quota" || t.status === "running") && (
-                        <Button variant="ghost" size="sm" onClick={() => setCancelTarget(t)} aria-label={`Cancelar tarefa de ${t.company_name}`}>
+                        <Button variant="ghost" size="sm" onClick={() => setCancelTarget(t)} aria-label={`Cancelar tarefa de ${t.company_name ?? "empresa"}`}>
                           <Ban className="size-3.5" aria-hidden="true" /> Cancelar
                         </Button>
                       )}
@@ -237,7 +250,7 @@ function TasksTable() {
         danger
         title="Cancelar esta tarefa?"
         confirmLabel="Cancelar tarefa"
-        description={<>A etapa <span className="font-medium">{cancelTarget && stageLabel[cancelTarget.stage]}</span> de {cancelTarget?.company_name} não será concluída. Você pode repeti-la depois.</>}
+        description={<>A etapa <span className="font-medium">{cancelTarget && stageLabel[cancelTarget.stage]}</span> de {cancelTarget?.company_name ?? "esta empresa"} não será concluída. Você pode repeti-la depois.</>}
       />
     </Section>
   );

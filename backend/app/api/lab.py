@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app.api.intelligence import report_out
 from app.db import get_db
 from app.enums import Stage
 from app.models import Company, IntelligenceReport, StrategyRule, User
@@ -144,6 +145,16 @@ def regenerate(report_id: int, body: RegenerateIn, db: Session = Depends(get_db)
     audit(db, "lab.regenerate", actor_id=user.id, entity="intelligence_report", entity_id=report.id)
     db.commit()
     return {"task_id": task.id, "status": task.status, "parent_report_id": report.id}
+
+
+@router.get("/lab/reports/{report_id}")
+def get_report(report_id: int, db: Session = Depends(get_db)):
+    """Relatório específico (qualquer versão), para a tela de avaliação."""
+    report = _report_or_404(db, report_id)
+    company = db.get(Company, report.company_id)
+    out = report_out(report)
+    out.update({"company_id": str(report.company_id), "company_name": company.name if company else None})
+    return out
 
 
 @router.get("/lab/reports/{report_a}/compare/{report_b}")

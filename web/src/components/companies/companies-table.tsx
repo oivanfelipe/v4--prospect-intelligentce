@@ -16,6 +16,7 @@ import { api, download } from "@/lib/api";
 import type { CompanyRow, Page } from "@/lib/types";
 import { formatInt, formatRelative, formatDateTime } from "@/lib/format";
 import { confidenceLabel } from "@/lib/labels";
+import { infoStageStates } from "@/lib/stages";
 import {
   exportQuery,
   nextSort,
@@ -251,7 +252,7 @@ export function CompaniesTable({ params, onParams, onOpen }: Props) {
       h.display({
         id: "info",
         header: "Informações coletadas",
-        cell: ({ row }) => <StageChips states={row.original.stage_states} hasManual={row.original.has_manual_info} />,
+        cell: ({ row }) => <StageChips states={infoStageStates(row.original)} hasManual={row.original.has_manual_info} />,
       }),
       h.accessor("primary_opportunity", {
         id: "opportunity",
@@ -263,14 +264,14 @@ export function CompaniesTable({ params, onParams, onOpen }: Props) {
       }),
       h.accessor("cases_available", { id: "cases", header: "Cases", cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span> }),
       h.accessor("priority", { id: "priority", header: "Prioridade", cell: ({ row }) => <PriorityBadge priority={row.original.priority} /> }),
-      h.accessor("completeness", { id: "completeness", header: "Completude", cell: ({ getValue }) => <span className="tabular-nums">{getValue()}%</span> }),
-      h.accessor("confidence", { id: "confidence", header: "Confiança", cell: ({ getValue }) => confidenceLabel[getValue()] }),
+      h.accessor("completeness", { id: "completeness", header: "Completude", cell: ({ getValue }) => <span className="tabular-nums">{Math.round(getValue() * 100)}%</span> }),
+      h.accessor("confidence", { id: "confidence", header: "Confiança", cell: ({ getValue }) => (getValue() ? confidenceLabel[getValue()!] : "—") }),
       h.accessor("processing_status", { id: "status", header: "Status", cell: ({ getValue }) => <ProcessingStatusDot status={getValue()} /> }),
       h.accessor("updated_at", {
         id: "updated",
         header: "Atualizado",
         cell: ({ getValue }) => (
-          <time dateTime={getValue()} title={formatDateTime(getValue())} className="whitespace-nowrap text-gray-700">
+          <time dateTime={getValue() ?? undefined} title={formatDateTime(getValue())} className="whitespace-nowrap text-gray-700">
             {formatRelative(getValue())}
           </time>
         ),
@@ -488,7 +489,6 @@ export function CompaniesTable({ params, onParams, onOpen }: Props) {
           onClose={() => setPriorityFor(null)}
           companyId={priorityFor.id}
           companyName={priorityFor.name}
-          current={priorityFor.manual_priority ?? priorityFor.priority}
         />
       )}
       <span className="sr-only" aria-live="polite">

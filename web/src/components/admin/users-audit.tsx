@@ -163,6 +163,13 @@ export function UsersAdmin() {
   );
 }
 
+function detailsText(d: AuditEntry["details"]): string {
+  if (!d) return "";
+  return Object.entries(d)
+    .map(([k, v]) => `${k}: ${typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}`)
+    .join(" · ");
+}
+
 const ACTIONS = ["todas", "company.create", "company.priority", "company.enrich", "manual_info.create", "knowledge.update", "case.sync", "settings.update", "user.create", "user.update", "api_credential.create", "api_credential.revoke", "lab.review", "rule.update"];
 
 export function AuditAdmin() {
@@ -206,10 +213,10 @@ export function AuditAdmin() {
                 {q.data!.map((e) => (
                   <TR key={e.id}>
                     <TD className="whitespace-nowrap text-gray-700">{formatDateTime(e.at)}</TD>
-                    <TD>{e.actor}</TD>
+                    <TD>{e.actor_type}{e.actor_id ? ` · ${e.actor_id}` : ""}</TD>
                     <TD className="font-mono text-[12.5px]">{e.action}</TD>
-                    <TD className="max-w-[200px] truncate text-gray-800">{e.target ?? "—"}</TD>
-                    <TD className="max-w-[420px] truncate text-[12.5px] text-gray-700" title={e.details ?? undefined}>{e.details ?? "—"}</TD>
+                    <TD className="max-w-[200px] truncate text-gray-800">{[e.entity, e.entity_id].filter(Boolean).join(" #") || "—"}</TD>
+                    <TD className="max-w-[420px] truncate text-[12.5px] text-gray-700" title={detailsText(e.details)}>{detailsText(e.details) || "—"}</TD>
                   </TR>
                 ))}
               </tbody>

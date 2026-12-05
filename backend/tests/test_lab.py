@@ -244,6 +244,17 @@ def test_samples_draw_and_list_routes(admin_client, db, make_company):
     assert admin_client.post("/api/lab/samples/draw", json={"mode": "segment", "n": 5}).status_code == 422
 
 
+def test_report_detail_route_returns_any_version(admin_client, db, make_company):
+    c = _company(db, make_company)
+    rep = _report(db, c, version=1)
+    body = admin_client.get(f"/api/lab/reports/{rep.id}").json()
+    assert body["report_id"] == rep.id
+    assert body["company_id"] == str(c.id)
+    assert body["company_name"] == c.name
+    assert body["content"]["company_summary"] == "Resumo 1"
+    assert admin_client.get("/api/lab/reports/999999").status_code == 404
+
+
 def test_examples_patch_and_compare_routes(admin_client, db, make_company):
     c = _company(db, make_company)
     a, b = _report(db, c, version=1), _report(db, c, version=2)

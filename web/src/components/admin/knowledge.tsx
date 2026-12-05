@@ -6,7 +6,7 @@ import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, RefreshCw, Search, Upload } from "lucide-react";
 import { api } from "@/lib/api";
-import type { InstructionVersion, KnowledgeDocument, KnowledgeHit } from "@/lib/types";
+import type { InstructionVersion, KnowledgeDocument, KnowledgeDocumentDetail, KnowledgeHit } from "@/lib/types";
 import { classificationLabel } from "@/lib/labels";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
@@ -57,6 +57,11 @@ function DocumentsSection() {
   const q = useQuery({ queryKey: ["knowledge", "docs"], queryFn: () => api<KnowledgeDocument[]>("/knowledge/documents") });
   const [editing, setEditing] = useState<KnowledgeDocument | "new" | null>(null);
   const [history, setHistory] = useState<KnowledgeDocument | null>(null);
+  const historyDetail = useQuery({
+    queryKey: ["knowledge", "doc", history?.id],
+    queryFn: () => api<KnowledgeDocumentDetail>(`/knowledge/documents/${history!.id}`),
+    enabled: !!history,
+  });
   const [removing, setRemoving] = useState<KnowledgeDocument | null>(null);
 
   const toggle = useMutation({
@@ -110,7 +115,7 @@ function DocumentsSection() {
                   <TD className="font-medium">{d.title}</TD>
                   <TD>{d.category}</TD>
                   <TD>{classificationLabel[d.classification]}</TD>
-                  <TD className="text-right tabular-nums">v{d.version}</TD>
+                  <TD className="text-right tabular-nums">v{d.current_version}</TD>
                   <TD className="text-right tabular-nums">{d.chunks}</TD>
                   <TD className="whitespace-nowrap">{formatDate(d.updated_at)}</TD>
                   <TD>{d.active ? <Badge tone="success">Ativo</Badge> : <Badge tone="neutral">Inativo</Badge>}</TD>
@@ -135,16 +140,20 @@ function DocumentsSection() {
       )}
       <DocumentDialog target={editing} onClose={() => setEditing(null)} />
       <Sheet open={!!history} onClose={() => setHistory(null)} title={`Versões: ${history?.title ?? ""}`} width={520}>
-        <ul className="divide-y divide-gray-200 p-5">
-          {(history?.versions ?? []).map((v) => (
-            <li key={v.version} className="py-3 text-[13px]">
-              <p className="font-medium">Versão {v.version}</p>
-              <p className="text-[12.5px] text-gray-700">{formatDateTime(v.created_at)} · {v.created_by}</p>
-              {v.note && <p className="text-[12.5px] text-gray-800">{v.note}</p>}
-            </li>
-          ))}
-          {(history?.versions ?? []).length === 0 && <li className="py-3 text-[13px] text-gray-700">Sem histórico de versões.</li>}
-        </ul>
+        {historyDetail.isPending ? (
+          <div className="p-5"><BlockSkeleton lines={4} /></div>
+        ) : (
+          <ul className="divide-y divide-gray-200 p-5">
+            {(historyDetail.data?.versions ?? []).map((v) => (
+              <li key={v.version} className="py-3 text-[13px]">
+                <p className="font-medium">Versão {v.version}{v.version === historyDetail.data?.current_version && " (atual)"}</p>
+                <p className="text-[12.5px] text-gray-700">{formatDateTime(v.created_at)}</p>
+                {v.original_filename && <p className="text-[12.5px] text-gray-800">Arquivo: {v.original_filename}</p>}
+              </li>
+            ))}
+            {(historyDetail.data?.versions ?? []).length === 0 && <li className="py-3 text-[13px] text-gray-700">Sem histórico de versões.</li>}
+          </ul>
+        )}
       </Sheet>
       <ConfirmDialog
         open={!!removing}
@@ -198,7 +207,7 @@ function DocumentDialog({ target, onClose }: { target: KnowledgeDocument | "new"
       open={!!target}
       onClose={onClose}
       title={current ? "Editar metadados" : "Novo documento"}
-      description={current ? "Para trocar o conteúdo, use Nova versão." : "Envie um arquivo ou cole o texto. Cada salvamento cria uma versão."}
+      description={current ? "Aqui é possível editar título, categoria e classificação." : "Envie um arquivo ou cole o texto. O conteúdo vira a versão 1."}
       width={600}
       footer={
         <>
@@ -234,7 +243,7 @@ function DocumentDialog({ target, onClose }: { target: KnowledgeDocument | "new"
 
 function InstructionsSection() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["knowledge", "instructions"], queryFn: () => api<InstructionVersion>("/knowledge/instructions") });
+  const q = useQuery({ queryKey: ["knowledge", "instructions"], queryFn: () => api<InstructionVersion | null>("/knowledge/instructions") });
   const versions = useQuery({ queryKey: ["knowledge", "instructions", "versions"], queryFn: () => api<InstructionVersion[]>("/knowledge/instructions/versions") });
   const [draft, setDraft] = useState<string | null>(null);
   const save = useMutation({
@@ -246,7 +255,7 @@ function InstructionsSection() {
   });
 
   if (q.isPending) return <BlockSkeleton lines={8} />;
-  const current = q.data!;
+  const current: InstructionVersion = q.data ?? { id: 0, version: 0, content: "", notes: null };
   const value = draft ?? current.content;
 
   return (
@@ -278,7 +287,7 @@ function InstructionsSection() {
               <li key={v.version} className="flex items-center justify-between gap-2 py-2.5 text-[13px]">
                 <div>
                   <p className="font-medium">Versão {v.version}</p>
-                  <p className="text-[12px] text-gray-700">{formatDateTime(v.created_at)} · {v.created_by}</p>
+                  <p className="text-[12px] text-gray-700">{formatDateTime(v.created_at)}{v.notes ? ` · ${v.notes}` : ""}</p>
                 </div>
                 {v.active ? <Badge tone="black">Ativa</Badge> : <Button variant="ghost" size="sm" onClick={() => setDraft(v.content)}>Carregar</Button>}
               </li>

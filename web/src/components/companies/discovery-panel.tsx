@@ -9,6 +9,7 @@ import { processingStatusLabel } from "@/lib/labels";
 import { TERMINAL_STATUSES } from "@/lib/company-input";
 import { StageChips } from "@/components/ui/stage-chips";
 import { Button } from "@/components/ui/button";
+import { infoStageStates } from "@/lib/stages";
 
 interface Job {
   id: string;
@@ -88,7 +89,7 @@ function JobCard({ job, onClose }: { job: Job; onClose: () => void }) {
       </div>
       {c && (
         <div className="mt-2">
-          <StageChips states={c.stage_states} hasManual={c.has_manual_info} />
+          <StageChips states={infoStageStates(c)} hasManual={c.has_manual_info} />
         </div>
       )}
       <div className="mt-2 flex justify-end">

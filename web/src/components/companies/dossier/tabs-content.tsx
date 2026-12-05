@@ -1,7 +1,8 @@
 "use client";
 import type { CompanyDetail, Evidence, SearchDemand, Technology } from "@/lib/types";
 import { formatBRL, formatDate, formatInt, formatPercent, hostOf } from "@/lib/format";
-import { financialStatusLabel, sourceTypeLabel, techLabel, techStatusLabel } from "@/lib/labels";
+import { financialStatusLabel, seoCheckLabel, sourceTypeLabel, techLabel, techStatusLabel, ticketLabel } from "@/lib/labels";
+import { stageStateOf } from "@/lib/stages";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { KeyValue } from "@/components/ui/key-value";
@@ -13,10 +14,12 @@ const CADASTRAL_LABELS: Record<string, string> = {
   razao_social: "Razão social",
   nome_fantasia: "Nome fantasia",
   situacao: "Situação cadastral",
+  situacao_cadastral: "Situação cadastral",
   data_abertura: "Data de abertura",
   porte: "Porte",
   natureza_juridica: "Natureza jurídica",
   cnae: "CNAE principal",
+  cnae_principal: "CNAE principal",
   capital_social: "Capital social",
   mei: "MEI",
   simples: "Simples Nacional",
@@ -24,28 +27,51 @@ const CADASTRAL_LABELS: Record<string, string> = {
   uf: "UF",
 };
 
+const BUSINESS_LABELS: Record<string, string> = {
+  products: "Produtos e serviços",
+  audience: "Público",
+  clients: "Clientes citados no site",
+  regions: "Regiões de atuação",
+  structure: "Estrutura",
+};
+
 const fmtVal = (v: unknown): string => {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Sim" : "Não";
   if (typeof v === "number") return formatInt(v);
+  if (Array.isArray(v)) return v.map(String).join(", ") || "—";
+  if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 };
 
-function List({ items, empty = "Não identificado" }: { items?: string[]; empty?: string }) {
-  if (!items || items.length === 0) return <p className="text-[13px] text-gray-700">{empty}</p>;
+/** Lista simples; aceita `undefined`, lista vazia ou um valor que não é lista. */
+function List({ items, empty = "Não identificado" }: { items?: unknown; empty?: string }) {
+  const list = Array.isArray(items) ? items.filter((i) => i !== null && i !== undefined && i !== "").map(String) : [];
+  if (list.length === 0) return <p className="text-[13px] text-gray-700">{empty}</p>;
   return (
     <ul className="list-disc space-y-1 pl-4 text-[13px] text-gray-900">
-      {items.map((i) => (
-        <li key={i}>{i}</li>
+      {list.map((i, idx) => (
+        <li key={`${i}-${idx}`}>{i}</li>
       ))}
     </ul>
   );
 }
 
+/** Texto de negócio vindo do perfil: lista, objeto {valor, ...} ou string. */
+function businessValue(v: unknown): unknown {
+  if (v && typeof v === "object" && !Array.isArray(v) && "valor" in v) return (v as { valor: unknown }).valor;
+  return v;
+}
+
 /* ---------- Empresa ---------- */
 export function CompanyTab({ c }: { c: CompanyDetail }) {
-  const p = c.profile;
+  const p = c.profile ?? {};
+  const fin = p.financial ?? {};
+  const ticket = p.ticket ?? {};
+  const business = (p.business ?? {}) as Record<string, unknown>;
   const cad = Object.entries(p.cadastral ?? {});
+  const finStatus = fin.status ?? c.financial_status;
+  const potential = ticket.potential ?? c.ticket_potential;
   return (
     <div className="space-y-7">
       <Section title="Dados cadastrais" description="Fonte: BrasilAPI (cadastro público do CNPJ).">
@@ -59,15 +85,9 @@ export function CompanyTab({ c }: { c: CompanyDetail }) {
       <Section title="Situação financeira e elegibilidade">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={p.financial.status === "inelegivel_confirmado" ? "danger" : p.financial.status === "elegivel_confirmado" ? "success" : "neutral"}>
-              {financialStatusLabel[p.financial.status]}
+            <Badge tone={finStatus === "inelegivel_confirmado" ? "danger" : finStatus === "elegivel_confirmado" ? "success" : "neutral"}>
+              {financialStatusLabel[finStatus]}
             </Badge>
-            {p.financial.monthly_revenue_min != null && (
-              <span className="text-[13px] text-gray-900 tabular-nums">
-                Faturamento mensal estimado: {formatBRL(p.financial.monthly_revenue_min)}
-                {p.financial.monthly_revenue_max != null && ` a ${formatBRL(p.financial.monthly_revenue_max)}`}
-              </span>
-            )}
           </div>
           {!c.revenue_confirmed && (
             <p role="note" className="flex items-start gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-[13px] text-warning-ink">
@@ -75,35 +95,41 @@ export function CompanyTab({ c }: { c: CompanyDetail }) {
               Faturamento não confirmado. A elegibilidade usa sinais públicos e pode mudar com dado oficial ou informação manual verificada.
             </p>
           )}
-          <List items={p.financial.reasons} empty="Sem motivos registrados." />
+          <List items={fin.reasons} empty="Sem motivos registrados." />
         </div>
       </Section>
 
       <div className="grid gap-7 lg:grid-cols-2">
         <Section title="Ticket">
           <p className="mb-2 text-[13px]">
-            Potencial: <span className="font-medium">{p.ticket.potential === "indeterminado" ? "Indeterminado" : p.ticket.potential.replace("_", " ")}</span>
+            Potencial: <span className="font-medium">{ticketLabel[potential] ?? "—"}</span>
           </p>
-          <List items={p.ticket.reasons} />
+          <List items={ticket.reasons} />
+          {Array.isArray(ticket.prices) && ticket.prices.length > 0 && (
+            <div className="mt-3">
+              <p className="text-[12px] text-muted">Preços públicos encontrados (apenas evidência)</p>
+              <ul className="mt-1 space-y-1 text-[12.5px] text-gray-900">
+                {ticket.prices.slice(0, 5).map((pr, i) => (
+                  <li key={`${pr.texto}-${i}`}>
+                    <span className="font-medium tabular-nums">{pr.texto ?? formatBRL(pr.valor)}</span>
+                    {pr.pagina && <span className="text-gray-700"> · {hostOf(pr.pagina)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Section>
         <Section title="Negócio">
           <div className="space-y-3">
-            <div>
-              <p className="text-[12px] text-muted">Produtos e serviços</p>
-              <List items={p.business.products} />
-            </div>
-            <div>
-              <p className="text-[12px] text-muted">Público</p>
-              <List items={p.business.audience} />
-            </div>
-            <div>
-              <p className="text-[12px] text-muted">Regiões de atuação</p>
-              <List items={p.business.regions} />
-            </div>
-            <div>
-              <p className="text-[12px] text-muted">Estrutura</p>
-              <List items={p.business.structure} />
-            </div>
+            {Object.entries(BUSINESS_LABELS).map(([key, label]) => (
+              <div key={key}>
+                <p className="text-[12px] text-muted">{label}</p>
+                <List items={businessValue(business[key])} />
+              </div>
+            ))}
+            {typeof business.business_model === "string" && (
+              <p className="text-[13px]">Modelo: <span className="font-medium">{business.business_model}</span></p>
+            )}
           </div>
         </Section>
       </div>
@@ -115,12 +141,23 @@ export function CompanyTab({ c }: { c: CompanyDetail }) {
             items={[
               { label: "Telefone", value: c.phone ?? "—" },
               { label: "Identificadores", value: c.identifiers.length ? c.identifiers.map((i) => `${i.kind}: ${i.value}`).join(" · ") : "—" },
-              { label: "Contatos", value: c.contacts.length ? c.contacts.map((k) => [k.name, k.role, k.channel].filter(Boolean).join(" · ")).join(" | ") : "—" },
+              {
+                label: "Contatos",
+                value: c.contacts.length
+                  ? c.contacts.map((k) => [k.name, k.role, k.email, k.phone].filter(Boolean).join(" · ")).join(" | ")
+                  : "—",
+              },
             ]}
           />
         </Section>
         <Section title="Endereços">
-          <List items={c.addresses.map((a) => a.text)} empty="Sem endereço cadastrado." />
+          <List
+            items={c.addresses.map((a) => {
+              const parts = [a.street, a.number, a.district, [a.city, a.state].filter(Boolean).join("/"), a.zip].filter(Boolean);
+              return parts.join(", ");
+            }).filter(Boolean)}
+            empty="Sem endereço cadastrado."
+          />
         </Section>
       </div>
     </div>
@@ -136,9 +173,12 @@ const techTone: Record<Technology["status"], Tone> = {
 };
 
 export function DigitalTab({ c }: { c: CompanyDetail }) {
-  if (c.stage_states.site === "ignorada") {
+  if (stageStateOf(c, "website") === "ignorada") {
     return <EmptyState title="Empresa sem site" description="Não há site para analisar. Adicione o endereço em Informações manuais ou edite o cadastro." />;
   }
+  const marketing = c.profile?.marketing ?? {};
+  const seo = marketing.seo;
+  const checks = seo?.checks ? Object.entries(seo.checks) : [];
   return (
     <div className="space-y-7">
       <Section title="Tecnologias" description="Cada item traz o método usado e a página onde foi encontrado.">
@@ -159,9 +199,9 @@ export function DigitalTab({ c }: { c: CompanyDetail }) {
               <tbody>
                 {c.technologies.map((t) => (
                   <TR key={t.tech_key}>
-                    <TD className="font-medium">{techLabel[t.tech_key] ?? t.label}</TD>
+                    <TD className="font-medium">{techLabel[t.tech_key] ?? t.name}</TD>
                     <TD>
-                      <Badge tone={techTone[t.status]}>{techStatusLabel[t.status]}</Badge>
+                      <Badge tone={techTone[t.status] ?? "neutral"}>{techStatusLabel[t.status] ?? t.status}</Badge>
                     </TD>
                     <TD className="max-w-[320px] text-gray-800"><span className="line-clamp-2">{t.evidence ?? "—"}</span></TD>
                     <TD className="text-gray-700">{t.method ?? "—"}</TD>
@@ -187,19 +227,25 @@ export function DigitalTab({ c }: { c: CompanyDetail }) {
         <Section title="Maturidade de marketing">
           <p className="text-[13px]">Nível: <span className="font-mono font-medium">{c.marketing_maturity == null ? "—" : `N${c.marketing_maturity}`}</span> de N4</p>
           <div className="mt-2">
-            <List items={c.profile.marketing.reasons} />
+            <List items={marketing.reasons} />
           </div>
         </Section>
-        <Section title="SEO e velocidade">
-          <KeyValue
-            cols={1}
-            items={[
-              { label: "PageSpeed (mobile)", value: c.profile.marketing.pagespeed_score == null ? "Não medido" : `${c.profile.marketing.pagespeed_score} / 100` },
-            ]}
-          />
-          <div className="mt-3">
-            <List items={c.profile.marketing.seo_notes} empty="Sem observações de SEO." />
-          </div>
+        <Section title="SEO técnico">
+          {seo?.score != null ? (
+            <>
+              <p className="mb-2 text-[13px]">Pontuação: <span className="font-medium tabular-nums">{formatPercent(seo.score)}</span></p>
+              <ul className="grid grid-cols-1 gap-1 text-[12.5px]">
+                {checks.map(([k, ok]) => (
+                  <li key={k} className="flex items-center justify-between gap-2">
+                    <span className="text-gray-800">{seoCheckLabel[k] ?? k}</span>
+                    <Badge tone={ok ? "success" : "warning"}>{ok ? "OK" : "Ausente"}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-[13px] text-gray-700">SEO não analisado.</p>
+          )}
         </Section>
         <Section title="Páginas analisadas">
           {c.pages.length === 0 ? (
@@ -208,7 +254,7 @@ export function DigitalTab({ c }: { c: CompanyDetail }) {
             <ul className="space-y-1.5 text-[13px]">
               {c.pages.map((pg) => (
                 <li key={pg.url} className="flex items-baseline gap-2">
-                  <Badge tone="outline">{pg.page_type}</Badge>
+                  {pg.page_type && <Badge tone="outline">{pg.page_type}</Badge>}
                   <a href={pg.url} target="_blank" rel="noopener noreferrer" className="truncate text-gray-900 underline-offset-2 hover:underline" title={pg.url}>
                     {pg.title ?? pg.url}
                   </a>
@@ -224,14 +270,14 @@ export function DigitalTab({ c }: { c: CompanyDetail }) {
 
 /* ---------- Demanda ---------- */
 export function DemandTab({ c }: { c: CompanyDetail }) {
-  const unavailable = c.stage_states.demanda === "indisponivel";
+  const unavailable = stageStateOf(c, "demand") === "indisponivel";
   return (
     <div className="space-y-4">
       <p role="note" className="flex items-start gap-2 rounded-md border border-info-line bg-info-soft px-3 py-2 text-[13px] text-info-ink">
         <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         Volume de buscas mostra interesse no tema, não compradores. Use como sinal de mercado, não como prova de demanda.
       </p>
-      {unavailable ? (
+      {unavailable && c.search_demand.length === 0 ? (
         <EmptyState title="Demanda indisponível" description="Google Ads não configurado. Configure a integração em Administração · Integrações." />
       ) : c.search_demand.length === 0 ? (
         <EmptyState title="Sem palavras-chave analisadas" description="A etapa de demanda ainda não gerou resultados para esta empresa." />
@@ -278,14 +324,14 @@ export function NewsTab({ c }: { c: CompanyDetail }) {
   if (c.signals.length === 0) {
     return <EmptyState icon={<Newspaper />} title="Nenhuma notícia ou vaga encontrada" description="Sinais públicos recentes aparecem aqui com data, fonte e link." />;
   }
-  const sorted = [...c.signals].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+  const sorted = [...c.signals].sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
   return (
     <ol className="divide-y divide-gray-200 border-y border-gray-200">
       {sorted.map((s, i) => (
         <li key={`${s.title}-${i}`} className="grid grid-cols-[88px_minmax(0,1fr)] gap-4 py-3">
           <div className="space-y-1">
-            <p className="text-[12.5px] text-gray-700 tabular-nums">{formatDate(s.date)}</p>
-            <Badge tone={s.type === "vaga" ? "info" : "neutral"}>{s.type === "vaga" ? "Vaga" : "Notícia"}</Badge>
+            <p className="text-[12.5px] text-gray-700 tabular-nums">{formatDate(s.published_at)}</p>
+            <Badge tone={s.kind === "vaga" ? "info" : "neutral"}>{s.kind === "vaga" ? "Vaga" : "Notícia"}</Badge>
           </div>
           <div className="min-w-0">
             {s.url ? (
@@ -296,7 +342,8 @@ export function NewsTab({ c }: { c: CompanyDetail }) {
             ) : (
               <p className="text-[14px] font-medium text-gray-900">{s.title}</p>
             )}
-            <p className="text-[12.5px] text-muted">Fonte: {s.source}</p>
+            {s.summary && <p className="mt-0.5 line-clamp-2 text-[12.5px] text-gray-800">{s.summary.replace(/&nbsp;/g, " ")}</p>}
+            <p className="text-[12.5px] text-muted">Fonte: {s.source ?? "—"}</p>
           </div>
         </li>
       ))}
@@ -314,18 +361,18 @@ export function CasesTab({ c }: { c: CompanyDetail }) {
       {c.case_matches.slice(0, 3).map((m) => (
         <article key={m.case_id} className="space-y-3 rounded-md border border-gray-200 p-4">
           <header className="flex items-start justify-between gap-3">
-            <h4 className="text-[14px] font-semibold text-gray-900">{m.public_name}</h4>
+            <h4 className="text-[14px] font-semibold text-gray-900">{m.public_name ?? `Case #${m.case_id}`}</h4>
             <Badge tone="black">Compatibilidade {Math.round(m.score)}</Badge>
           </header>
-          <p className="text-[13px] text-gray-900">{m.reason}</p>
-          {m.metrics.length > 0 && (
+          {m.reason && <p className="text-[13px] text-gray-900">{m.reason}</p>}
+          {m.metrics && m.metrics.length > 0 && (
             <dl className="grid grid-cols-2 gap-2 rounded-sm bg-gray-50 p-3 text-[13px]">
-              {m.metrics.map((k) => (
-                <div key={k.name}>
-                  <dt className="text-[12px] text-muted">{k.name}</dt>
+              {m.metrics.map((k, i) => (
+                <div key={`${k.name ?? "m"}-${i}`}>
+                  <dt className="text-[12px] text-muted">{k.name ?? "Indicador"}</dt>
                   <dd className="font-medium tabular-nums">
-                    {k.value}
-                    {k.change && <span className="ml-1 text-[12px] font-normal text-gray-700">({k.change})</span>}
+                    {fmtVal(k.value)}
+                    {k.change != null && <span className="ml-1 text-[12px] font-normal text-gray-700">({fmtVal(k.change)})</span>}
                   </dd>
                 </div>
               ))}
@@ -359,29 +406,34 @@ export function EvidenceTab({ evidence }: { evidence: Evidence[] }) {
           </tr>
         </THead>
         <tbody>
-          {evidence.map((e) => (
-            <TR key={e.id}>
-              <TD className="font-mono text-[12.5px]">{e.field}</TD>
-              <TD className="max-w-[280px] truncate" title={typeof e.value === "string" ? e.value : JSON.stringify(e.value)}>
-                {typeof e.value === "string" ? e.value : JSON.stringify(e.value)}
-              </TD>
-              <TD>
-                {sourceTypeLabel[e.source_type] ?? e.source_type}
-                {e.source_url && (
-                  <a href={e.source_url} target="_blank" rel="noopener noreferrer" className="ml-1.5 text-[12px] text-gray-700 underline-offset-2 hover:underline">
-                    {hostOf(e.source_url)}
-                    <span className="sr-only"> (abre em nova aba)</span>
-                  </a>
-                )}
-              </TD>
-              <TD className="text-gray-700">{e.method ?? "—"}</TD>
-              <TD className="whitespace-nowrap text-gray-700">{formatDate(e.collected_at)}</TD>
-              <TD className="text-right tabular-nums">{formatPercent(e.confidence)}</TD>
-            </TR>
-          ))}
+          {evidence.map((e) => {
+            const text = typeof e.value === "string" ? e.value : JSON.stringify(e.value);
+            return (
+              <TR key={e.id} className={e.superseded ? "opacity-60" : undefined}>
+                <TD className="font-mono text-[12.5px]">
+                  {e.field}
+                  {e.superseded && <span className="ml-2 text-[11px] text-muted">(substituída)</span>}
+                </TD>
+                <TD className="max-w-[280px] truncate" title={text ?? ""}>
+                  {text ?? "—"}
+                </TD>
+                <TD>
+                  {sourceTypeLabel[e.source_type] ?? e.source_type}
+                  {e.source_url && (
+                    <a href={e.source_url} target="_blank" rel="noopener noreferrer" className="ml-1.5 text-[12px] text-gray-700 underline-offset-2 hover:underline">
+                      {hostOf(e.source_url)}
+                      <span className="sr-only"> (abre em nova aba)</span>
+                    </a>
+                  )}
+                </TD>
+                <TD className="text-gray-700">{e.method ?? "—"}</TD>
+                <TD className="whitespace-nowrap text-gray-700">{formatDate(e.collected_at)}</TD>
+                <TD className="text-right tabular-nums">{formatPercent(e.confidence)}</TD>
+              </TR>
+            );
+          })}
         </tbody>
       </DataTable>
     </TableWrap>
   );
 }
-

@@ -2,11 +2,21 @@
 import { useMemo, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { AlertTriangle, Dices, Sparkles, Wand2 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { IntelligenceReport, LabCompare, LabMetrics, LabReviewDimensions, ReviewVerdict, SampleRow, StrategicRule } from "@/lib/types";
+import type {
+  IntelligenceVersion,
+  LabCompare,
+  LabMetrics,
+  LabReport,
+  ReportReviewStatus,
+  ReviewVerdict,
+  SampleRow,
+  StrategicRule,
+} from "@/lib/types";
 import { formatDateTime, formatPercent } from "@/lib/format";
-import { reviewVerdictLabel } from "@/lib/labels";
+import { reportReviewLabel, reviewVerdictLabel } from "@/lib/labels";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,25 +28,43 @@ import { BlockSkeleton } from "@/components/ui/skeleton";
 import { TableWrap, DataTable, THead, TH, TR, TD } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
-const SAMPLE_REASON_LABEL: Record<string, string> = {
-  amostragem: "Amostragem",
+/** Motivos de amostragem gravados em sample_reason (podem vir combinados, separados por vírgula). */
+const REASON_LABEL: Record<string, string> = {
+  aleatoria: "Aleatória",
+  confianca_baixa: "Baixa confiança",
   score_alto: "Score alto",
-  baixa_confianca: "Baixa confiança",
-  nova_versao: "Nova versão",
+  nova_versao_prompt: "Nova versão do prompt",
+  "sorteio:random": "Sorteio aleatório",
+  "sorteio:segment": "Sorteio por segmento",
+  "sorteio:low_confidence": "Sorteio: baixa confiança",
+  "sorteio:high_score": "Sorteio: score alto",
+  "sorteio:new_prompt": "Sorteio: novo prompt",
 };
+const reasonLabel = (r: string | null | undefined): string =>
+  r ? r.split(",").map((x) => REASON_LABEL[x] ?? x).join(" · ") : "—";
 
-const DIMENSIONS: { key: keyof LabReviewDimensions; label: string }[] = [
-  { key: "elegibilidade", label: "Elegibilidade" },
-  { key: "aderencia_segmento", label: "Aderência ao segmento" },
+/** Dimensões avaliáveis (DIMENSION_FIELDS do backend). */
+const DIMENSIONS: { key: string; label: string }[] = [
+  { key: "resumo", label: "Resumo" },
   { key: "oportunidade", label: "Oportunidade" },
+  { key: "hipoteses", label: "Hipóteses" },
+  { key: "evidencias", label: "Evidências" },
   { key: "argumentos", label: "Argumentos" },
-  { key: "cases", label: "Cases" },
+  { key: "solucoes", label: "Soluções" },
+  { key: "casos", label: "Cases recomendados" },
   { key: "abertura", label: "Abertura" },
-  { key: "tom", label: "Tom" },
-  { key: "restricoes", label: "Restrições" },
+  { key: "perguntas", label: "Perguntas de validação" },
+  { key: "desconhecidos", label: "Desconhecidos" },
 ];
 const VERDICTS: ReviewVerdict[] = ["aprovada", "parcialmente_aprovada", "reprovada", "nao_avaliada"];
-const verdictTone: Record<ReviewVerdict, Tone> = { aprovada: "success", parcialmente_aprovada: "warning", reprovada: "danger", nao_avaliada: "neutral" };
+const OVERALL: Exclude<ReviewVerdict, "nao_avaliada">[] = ["aprovada", "parcialmente_aprovada", "reprovada"];
+const verdictTone: Record<ReportReviewStatus, Tone> = {
+  aprovada: "success",
+  parcialmente_aprovada: "warning",
+  reprovada: "danger",
+  nao_avaliada: "neutral",
+  nao_revisada: "outline",
+};
 const DRAW_MODES = [
   { value: "random", label: "Aleatória" },
   { value: "segment", label: "Por segmento" },
@@ -44,6 +72,15 @@ const DRAW_MODES = [
   { value: "high_score", label: "Score alto" },
   { value: "new_prompt", label: "Novo prompt (ainda não revisadas)" },
 ];
+const SAMPLE_STATUS_OPTIONS = (Object.keys(reportReviewLabel) as ReportReviewStatus[])
+  .filter((s) => s !== "nao_avaliada")
+  .map((s) => ({ value: s, label: reportReviewLabel[s] }));
+
+const text = (v: unknown): string => {
+  if (v == null) return "—";
+  if (typeof v === "string") return v;
+  return JSON.stringify(v);
+};
 
 export function LabAdmin() {
   const [tab, setTab] = useState<"amostras" | "metricas" | "regras">("amostras");
@@ -75,10 +112,11 @@ function SamplesSection() {
     queryFn: () => api<SampleRow[]>("/lab/samples", { query: filters }),
   });
   const draw = useMutation({
-    mutationFn: (body: { mode: string; n: number; segment?: string }) => api<SampleRow[]>("/lab/samples/draw", { method: "POST", body }),
-    onSuccess: (rows) => {
+    mutationFn: (body: { mode: string; n: number; segment?: string }) =>
+      api<{ drawn: number; report_ids: number[] }>("/lab/samples/draw", { method: "POST", body }),
+    onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ["lab", "samples"] });
-      if (rows?.[0]) setReviewing(rows[0]);
+      toast.success(res.drawn === 0 ? "Nenhum relatório elegível para este sorteio." : `${res.drawn} relatório(s) sorteado(s).`);
     },
   });
   const drawForm = useForm({ defaultValues: { mode: "random", n: 5, segment: "" } });
@@ -93,14 +131,32 @@ function SamplesSection() {
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Motivo">
           {(id) => (
-            <Select id={id} value={filters.reason} onChange={(e) => setFilters((f) => ({ ...f, reason: e.target.value }))} placeholder="Todos" className="w-48"
-              options={[{ value: "amostragem", label: "Amostragem" }, { value: "score_alto", label: "Score alto" }, { value: "baixa_confianca", label: "Baixa confiança" }, { value: "nova_versao", label: "Nova versão" }]} />
+            <Select
+              id={id}
+              value={filters.reason}
+              onChange={(e) => setFilters((f) => ({ ...f, reason: e.target.value }))}
+              placeholder="Todos"
+              className="w-56"
+              options={[
+                { value: "aleatoria", label: "Aleatória" },
+                { value: "confianca_baixa", label: "Baixa confiança" },
+                { value: "score_alto", label: "Score alto" },
+                { value: "nova_versao_prompt", label: "Nova versão do prompt" },
+                { value: "sorteio", label: "Sorteio manual" },
+              ]}
+            />
           )}
         </Field>
-        <Field label="Status">
+        <Field label="Status da revisão">
           {(id) => (
-            <Select id={id} value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} placeholder="Todos" className="w-48"
-              options={VERDICTS.map((v) => ({ value: v, label: reviewVerdictLabel[v] }))} />
+            <Select
+              id={id}
+              value={filters.status}
+              onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
+              placeholder="Todos"
+              className="w-48"
+              options={SAMPLE_STATUS_OPTIONS}
+            />
           )}
         </Field>
         <Field label="Segmento">
@@ -150,11 +206,15 @@ function SamplesSection() {
                 <TR key={s.report_id}>
                   <TD className="font-medium">{s.company_name}</TD>
                   <TD>{s.segment ?? "—"}</TD>
-                  <TD>{SAMPLE_REASON_LABEL[s.reason] ?? s.reason}</TD>
+                  <TD>{reasonLabel(s.sample_reason)}</TD>
                   <TD className="text-right tabular-nums">v{s.version}</TD>
-                  <TD className="whitespace-nowrap">{formatDateTime(s.generated_at)}</TD>
-                  <TD><Badge tone={verdictTone[s.status]}>{reviewVerdictLabel[s.status]}</Badge></TD>
-                  <TD className="text-right"><Button variant="secondary" size="sm" onClick={() => setReviewing(s)}>Avaliar</Button></TD>
+                  <TD className="whitespace-nowrap">{formatDateTime(s.created_at)}</TD>
+                  <TD>
+                    <Badge tone={verdictTone[s.review_status] ?? "neutral"}>{reportReviewLabel[s.review_status] ?? s.review_status}</Badge>
+                  </TD>
+                  <TD className="text-right">
+                    <Button variant="secondary" size="sm" onClick={() => setReviewing(s)}>Avaliar</Button>
+                  </TD>
                 </TR>
               ))}
             </tbody>
@@ -165,41 +225,57 @@ function SamplesSection() {
   );
 }
 
+type ReviewForm = {
+  dimensions: Record<string, ReviewVerdict>;
+  overall: "" | (typeof OVERALL)[number];
+  reason: string;
+  incorrect_info: string;
+  better_argument: string;
+  relevant_case: string;
+  correction: string;
+  ideal_answer: string;
+  derived_rule: string;
+  context: string;
+  create_example: boolean;
+};
+
+/** Feedback no formato que o serviço de aprendizado lê (chaves em português). */
+function feedbackFrom(v: ReviewForm): Record<string, string> {
+  const pairs: [string, string][] = [
+    ["motivo", v.reason],
+    ["informacao_incorreta", v.incorrect_info],
+    ["argumento_melhor", v.better_argument],
+    ["case_relevante", v.relevant_case],
+    ["correcao", v.correction],
+    ["resposta_ideal", v.ideal_answer],
+  ];
+  return Object.fromEntries(pairs.map(([k, x]) => [k, x.trim()]).filter(([, x]) => x));
+}
+
 /** Avaliação lado a lado: relatório à esquerda, formulário à direita. */
 function ReviewScreen({ sample, onBack }: { sample: SampleRow; onBack: () => void }) {
   const qc = useQueryClient();
   const report = useQuery({
-    queryKey: ["lab", "report", sample.company_id],
-    queryFn: () => api<IntelligenceReport>(`/companies/${sample.company_id}/intelligence`),
+    queryKey: ["lab", "report", sample.report_id],
+    queryFn: () => api<LabReport>(`/lab/reports/${sample.report_id}`),
   });
   const [compareWith, setCompareWith] = useState<string>("");
   const versions = useQuery({
     queryKey: ["lab", "versions", sample.company_id],
-    queryFn: () => api<IntelligenceReport[]>(`/companies/${sample.company_id}/intelligence/versions`),
+    queryFn: () => api<IntelligenceVersion[]>(`/companies/${sample.company_id}/intelligence/versions`),
   });
-  const otherVersions = (versions.data ?? []).filter((v) => v.id !== sample.report_id);
+  const otherVersions = (versions.data ?? []).filter((v) => v.report_id !== sample.report_id);
   const compare = useQuery({
     queryKey: ["lab", "compare", sample.report_id, compareWith],
     queryFn: () => api<LabCompare>(`/lab/reports/${sample.report_id}/compare/${compareWith}`),
     enabled: !!compareWith,
   });
+  const [lastResult, setLastResult] = useState<{ review_status: string; warnings: string[]; rule_id: number | null; example_id: number | null } | null>(null);
 
-  const form = useForm<{
-    dimensions: LabReviewDimensions;
-    overall: ReviewVerdict;
-    reason: string;
-    incorrect_info: string;
-    better_argument: string;
-    relevant_case: string;
-    correction: string;
-    ideal_answer: string;
-    derived_rule: string;
-    context: string;
-    create_example: boolean;
-  }>({
+  const form = useForm<ReviewForm>({
     defaultValues: {
-      dimensions: Object.fromEntries(DIMENSIONS.map((d) => [d.key, "nao_avaliada"])) as unknown as LabReviewDimensions,
-      overall: "nao_avaliada",
+      dimensions: Object.fromEntries(DIMENSIONS.map((d) => [d.key, "nao_avaliada"])),
+      overall: "",
       reason: "",
       incorrect_info: "",
       better_argument: "",
@@ -213,16 +289,38 @@ function ReviewScreen({ sample, onBack }: { sample: SampleRow; onBack: () => voi
   });
 
   const review = useMutation({
-    mutationFn: (v: Record<string, unknown>) => api(`/lab/reports/${sample.report_id}/review`, { method: "POST", body: v }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["lab"] }),
+    mutationFn: (v: ReviewForm) =>
+      api<{ review_status: string; warnings: string[]; rule_id: number | null; example_id: number | null }>(`/lab/reports/${sample.report_id}/review`, {
+        method: "POST",
+        body: {
+          dimensions: v.dimensions,
+          overall: v.overall,
+          feedback: feedbackFrom(v),
+          derived_rule: v.derived_rule.trim() || null,
+          application_context: v.context.trim() || null,
+          create_example: v.create_example,
+        },
+      }),
+    onSuccess: (res) => {
+      setLastResult(res);
+      qc.invalidateQueries({ queryKey: ["lab"] });
+    },
   });
   const regenerate = useMutation({
-    mutationFn: () => api<IntelligenceReport>(`/lab/reports/${sample.report_id}/regenerate`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["lab"] }),
+    mutationFn: () =>
+      api<{ task_id: number; status: string; parent_report_id: number }>(`/lab/reports/${sample.report_id}/regenerate`, {
+        method: "POST",
+        body: { feedback: feedbackFrom(form.getValues()) },
+      }),
+    onSuccess: (res) => {
+      toast.success(`Nova versão enfileirada (tarefa #${res.task_id}). Ela aparece em Versões quando o worker terminar.`);
+      qc.invalidateQueries({ queryKey: ["lab"] });
+    },
   });
 
   const r = report.data;
-  const reviewedCount = useMemo(() => Object.values(form.watch("dimensions") ?? {}).filter((v) => v !== "nao_avaliada").length, [form]);
+  const dims = form.watch("dimensions") ?? {};
+  const reviewedCount = Object.values(dims).filter((v) => v !== "nao_avaliada").length;
 
   return (
     <div className="space-y-4">
@@ -234,8 +332,15 @@ function ReviewScreen({ sample, onBack }: { sample: SampleRow; onBack: () => voi
           <h2 className="truncate text-[18px] font-semibold">{sample.company_name} · relatório v{sample.version}</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Select aria-label="Comparar com outra versão" className="w-56" value={compareWith} onChange={(e) => setCompareWith(e.target.value)} placeholder={otherVersions.length ? "Comparar com…" : "Sem outras versões"} disabled={otherVersions.length === 0}
-            options={otherVersions.map((v) => ({ value: v.id, label: `Versão ${v.version}` }))} />
+          <Select
+            aria-label="Comparar com outra versão"
+            className="w-56"
+            value={compareWith}
+            onChange={(e) => setCompareWith(e.target.value)}
+            placeholder={otherVersions.length ? "Comparar com…" : "Sem outras versões"}
+            disabled={otherVersions.length === 0}
+            options={otherVersions.map((v) => ({ value: String(v.report_id), label: `Versão ${v.version}` }))}
+          />
           <Button variant="secondary" size="sm" loading={regenerate.isPending} onClick={() => regenerate.mutate()}>
             <Wand2 className="size-3.5" aria-hidden="true" /> Regenerar com correções
           </Button>
@@ -249,48 +354,47 @@ function ReviewScreen({ sample, onBack }: { sample: SampleRow; onBack: () => voi
           ) : !r ? (
             <EmptyState title="Relatório indisponível" />
           ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-gray-700">
-                <Badge tone={verdictTone[r.review_status]}>Revisão automática: {reviewVerdictLabel[r.review_status]}</Badge>
-                <span className="font-mono">{r.model}</span>
-              </div>
-              <p className="text-[13.5px] leading-6">{r.output.summary}</p>
-              <div>
-                <h3 className="text-[13px] font-semibold">Hipóteses</h3>
-                <ul className="list-disc pl-4 text-[13px] space-y-1">{r.output.hypotheses.map((h) => <li key={h.text}>{h.text}</li>)}</ul>
-              </div>
-              <div>
-                <h3 className="text-[13px] font-semibold">Argumentos</h3>
-                <ul className="list-disc pl-4 text-[13px] space-y-1">{r.output.arguments.map((h) => <li key={h.text}>{h.text}</li>)}</ul>
-              </div>
-              <div>
-                <h3 className="text-[13px] font-semibold">Abertura</h3>
-                <p className="text-[13px]">{r.output.opening}</p>
-              </div>
-              <div>
-                <h3 className="text-[13px] font-semibold">Restrições</h3>
-                <ul className="list-disc pl-4 text-[13px]">{r.output.restrictions.map((h) => <li key={h}>{h}</li>)}</ul>
-              </div>
-              {compareWith && compare.data && (
-                <div className="rounded-sm bg-gray-50 p-3 text-[12.5px]">
-                  <p className="mb-1 font-medium">Diferenças em relação à v{compare.data.b.version}</p>
-                  <ul className="space-y-1">
-                    {compare.data.changes.map((c) => (
-                      <li key={c.section}>
-                        <span className="font-medium">{c.section}:</span> <span className="text-danger-ink line-through">{c.before ?? "—"}</span> → <span>{c.after ?? "—"}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
+            <ReportPreview report={r} />
+          )}
+          {compareWith && compare.data && (
+            <div className="rounded-sm bg-gray-50 p-3 text-[12.5px]">
+              <p className="mb-1 font-medium">
+                Diferenças em relação à versão {compare.data.b.version}: {compare.data.changed_fields} campo(s)
+              </p>
+              <ul className="space-y-1.5">
+                {Object.entries(compare.data.fields)
+                  .filter(([, f]) => f.status === "alterado")
+                  .map(([field, f]) => (
+                    <li key={field}>
+                      <span className="font-mono font-medium">{field}</span>
+                      {f.tipo === "lista" ? (
+                        <span>
+                          {f.adicionados && f.adicionados.length > 0 && <span className="text-success-ink"> + {f.adicionados.map(text).join(" | ")}</span>}
+                          {f.removidos && f.removidos.length > 0 && <span className="text-danger-ink"> − {f.removidos.map(text).join(" | ")}</span>}
+                        </span>
+                      ) : (
+                        <span>
+                          : <span className="text-danger-ink line-through">{text(f.a) === "—" ? "—" : text(f.a)}</span> → <span>{text(f.b)}</span>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+              {Object.values(compare.data.fields).every((f) => f.status === "igual") && <p>Sem diferenças nos campos.</p>}
+            </div>
           )}
         </section>
 
         <form
           aria-label="Formulário de avaliação"
           className="min-w-0 space-y-5 rounded-md border border-gray-200 p-4"
-          onSubmit={form.handleSubmit((v) => review.mutate({ ...v, dimensions: v.dimensions, create_example: v.create_example }))}
+          onSubmit={form.handleSubmit((v) => {
+            if (!v.overall) {
+              toast.error("Escolha a avaliação geral antes de salvar.");
+              return;
+            }
+            review.mutate(v);
+          })}
         >
           <fieldset className="space-y-2">
             <legend className="mb-2 text-[13px] font-semibold">Avaliação por dimensão</legend>
@@ -315,8 +419,15 @@ function ReviewScreen({ sample, onBack }: { sample: SampleRow; onBack: () => voi
             ))}
           </fieldset>
 
-          <Field label="Avaliação geral">
-            {(id) => <Select id={id} {...form.register("overall")} options={VERDICTS.map((v) => ({ value: v, label: reviewVerdictLabel[v] }))} />}
+          <Field label="Avaliação geral" required>
+            {(id) => (
+              <Select
+                id={id}
+                {...form.register("overall")}
+                placeholder="Escolha…"
+                options={OVERALL.map((v) => ({ value: v, label: reviewVerdictLabel[v] }))}
+              />
+            )}
           </Field>
           <Field label="Motivo principal">
             {(id) => <Textarea id={id} rows={2} {...form.register("reason")} />}
@@ -354,69 +465,164 @@ function ReviewScreen({ sample, onBack }: { sample: SampleRow; onBack: () => voi
               <Button type="submit" variant="primary" loading={review.isPending}>Salvar avaliação</Button>
             </div>
           </div>
-          {review.isSuccess && <p role="status" className="text-[13px] text-success-ink">Avaliação salva.</p>}
+          {lastResult && (
+            <div role="status" className="space-y-1 text-[13px] text-success-ink">
+              <p>Avaliação salva. Status do relatório: {reportReviewLabel[lastResult.review_status as ReportReviewStatus] ?? lastResult.review_status}.</p>
+              {lastResult.example_id && <p>Exemplo de aprendizado #{lastResult.example_id} criado.</p>}
+              {lastResult.rule_id && <p>Regra sugerida #{lastResult.rule_id} aguarda aprovação.</p>}
+              {lastResult.warnings.map((w) => (
+                <p key={w} className="text-warning-ink">{w}</p>
+              ))}
+            </div>
+          )}
         </form>
       </div>
     </div>
   );
 }
 
+function ReportPreview({ report: r }: { report: LabReport }) {
+  const c = r.content ?? {};
+  const hyp = c.hypotheses ?? [];
+  const args = c.commercial_arguments ?? [];
+  const restrictions = c.restrictions ?? [];
+  const questions = c.validation_questions ?? [];
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-gray-700">
+        <Badge tone={verdictTone[r.review_status] ?? "neutral"}>Revisão: {reportReviewLabel[r.review_status] ?? r.review_status}</Badge>
+        {r.model && <span className="font-mono">{r.model}</span>}
+        {r.created_at && <span>· {formatDateTime(r.created_at)}</span>}
+      </div>
+      <p className="text-[13.5px] leading-6">{c.company_summary || "Sem resumo."}</p>
+      {c.primary_opportunity?.title && (
+        <div>
+          <h3 className="text-[13px] font-semibold">Oportunidade principal</h3>
+          <p className="text-[13px]">{c.primary_opportunity.title}</p>
+        </div>
+      )}
+      <div>
+        <h3 className="text-[13px] font-semibold">Hipóteses</h3>
+        {hyp.length === 0 ? (
+          <p className="text-[13px] text-gray-700">Nenhuma.</p>
+        ) : (
+          <ul className="list-disc space-y-1 pl-4 text-[13px]">{hyp.map((h, i) => <li key={`${h.hypothesis}-${i}`}>{h.hypothesis}</li>)}</ul>
+        )}
+      </div>
+      <div>
+        <h3 className="text-[13px] font-semibold">Argumentos</h3>
+        {args.length === 0 ? (
+          <p className="text-[13px] text-gray-700">Nenhum.</p>
+        ) : (
+          <ul className="list-disc space-y-1 pl-4 text-[13px]">{args.map((a, i) => <li key={`${a}-${i}`}>{a}</li>)}</ul>
+        )}
+      </div>
+      <div>
+        <h3 className="text-[13px] font-semibold">Abertura</h3>
+        <p className="text-[13px]">{c.suggested_opening || "—"}</p>
+      </div>
+      {questions.length > 0 && (
+        <div>
+          <h3 className="text-[13px] font-semibold">Perguntas de validação</h3>
+          <ul className="list-disc space-y-1 pl-4 text-[13px]">{questions.map((q, i) => <li key={`${q}-${i}`}>{q}</li>)}</ul>
+        </div>
+      )}
+      <div>
+        <h3 className="text-[13px] font-semibold">Restrições</h3>
+        {restrictions.length === 0 ? (
+          <p className="text-[13px] text-gray-700">Nenhuma.</p>
+        ) : (
+          <ul className="list-disc pl-4 text-[13px]">{restrictions.map((h, i) => <li key={`${h}-${i}`}>{h}</li>)}</ul>
+        )}
+      </div>
+    </>
+  );
+}
+
 function MetricsSection() {
   const q = useQuery({ queryKey: ["lab", "metrics"], queryFn: () => api<LabMetrics>("/lab/metrics") });
+  const dims = useMemo(() => Object.entries(q.data?.por_dimensao ?? {}), [q.data]);
   if (q.isPending) return <BlockSkeleton lines={8} />;
   if (q.isError) return <EmptyState title="Não foi possível carregar as métricas" />;
   const m = q.data;
   return (
     <div className="space-y-6">
-      {m.sample_warning && (
+      {m.aviso && (
         <p role="note" className="flex items-start gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-2.5 text-[13px] text-warning-ink">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          Amostra pequena ({m.total_reviewed} avaliações). Os percentuais oscilam muito; não tome decisões de qualidade com base nisso ainda.
+          {m.aviso} Avaliações registradas: {m.total_revisoes}. Os percentuais oscilam muito; não tome decisões de qualidade com base nisso ainda.
         </p>
       )}
+      <p className="text-[13px] text-gray-800">
+        Taxa de aprovação geral: <span className="font-medium">{formatPercent(m.taxa_aprovacao)}</span> em {m.total_revisoes} revisões.
+      </p>
       <div className="grid gap-7 xl:grid-cols-2">
         <Section title="Aprovação por dimensão">
-          <TableWrap className="rounded-md border border-gray-200">
-            <DataTable aria-label="Aprovação por dimensão">
-              <THead><tr><TH>Dimensão</TH><TH className="text-right">Aprovação</TH><TH className="text-right">Avaliações</TH></tr></THead>
-              <tbody>
-                {m.by_dimension.map((d) => (
-                  <TR key={d.dimension}><TD>{d.dimension}</TD><TD className="text-right tabular-nums">{formatPercent(d.approval_rate)}</TD><TD className="text-right tabular-nums">{d.reviewed}</TD></TR>
-                ))}
-              </tbody>
-            </DataTable>
-          </TableWrap>
+          {dims.length === 0 ? (
+            <p className="text-[13px] text-gray-700">Nenhuma dimensão avaliada ainda.</p>
+          ) : (
+            <TableWrap className="rounded-md border border-gray-200">
+              <DataTable aria-label="Aprovação por dimensão">
+                <THead><tr><TH>Dimensão</TH><TH className="text-right">Aprovação</TH><TH>Veredictos</TH></tr></THead>
+                <tbody>
+                  {dims.map(([dim, d]) => (
+                    <TR key={dim}>
+                      <TD>{DIMENSIONS.find((x) => x.key === dim)?.label ?? dim}</TD>
+                      <TD className="text-right tabular-nums">{formatPercent(d.taxa_aprovada)}</TD>
+                      <TD className="text-[12.5px] text-gray-700">
+                        {Object.entries(d.verdicts).map(([k, v]) => `${reviewVerdictLabel[k as ReviewVerdict] ?? k}: ${v}`).join(" · ")}
+                      </TD>
+                    </TR>
+                  ))}
+                </tbody>
+              </DataTable>
+            </TableWrap>
+          )}
         </Section>
-        <Section title="Aprovação por versão">
-          <TableWrap className="rounded-md border border-gray-200">
-            <DataTable aria-label="Aprovação por versão">
-              <THead><tr><TH>Versão</TH><TH className="text-right">Aprovação</TH><TH className="text-right">Avaliações</TH></tr></THead>
-              <tbody>
-                {m.by_version.map((d) => (
-                  <TR key={d.version}><TD>v{d.version}</TD><TD className="text-right tabular-nums">{formatPercent(d.approval_rate)}</TD><TD className="text-right tabular-nums">{d.reviewed}</TD></TR>
-                ))}
-              </tbody>
-            </DataTable>
-          </TableWrap>
+        <Section title="Aprovação por versão do prompt">
+          {Object.keys(m.por_versao_prompt).length === 0 ? (
+            <p className="text-[13px] text-gray-700">Sem revisões por versão.</p>
+          ) : (
+            <TableWrap className="rounded-md border border-gray-200">
+              <DataTable aria-label="Aprovação por versão">
+                <THead><tr><TH>Prompt</TH><TH className="text-right">Aprovação</TH><TH className="text-right">Revisões</TH></tr></THead>
+                <tbody>
+                  {Object.entries(m.por_versao_prompt).map(([v, d]) => (
+                    <TR key={v}><TD className="font-mono text-[12.5px]">{v}</TD><TD className="text-right tabular-nums">{formatPercent(d.taxa_aprovacao)}</TD><TD className="text-right tabular-nums">{d.total}</TD></TR>
+                  ))}
+                </tbody>
+              </DataTable>
+            </TableWrap>
+          )}
         </Section>
       </div>
       <Section title="Motivos recorrentes">
-        <ol className="divide-y divide-gray-200 border-y border-gray-200 text-[13px]">
-          {m.recurring_reasons.map((r) => (
-            <li key={r.reason} className="flex justify-between py-2"><span>{r.reason}</span><span className="font-mono tabular-nums">{r.count}</span></li>
-          ))}
-        </ol>
+        {m.motivos_recorrentes.length === 0 ? (
+          <p className="text-[13px] text-gray-700">Nenhum motivo registrado.</p>
+        ) : (
+          <ol className="divide-y divide-gray-200 border-y border-gray-200 text-[13px]">
+            {m.motivos_recorrentes.map((r) => (
+              <li key={r.motivo} className="flex justify-between py-2"><span>{r.motivo}</span><span className="font-mono tabular-nums">{r.ocorrencias}</span></li>
+            ))}
+          </ol>
+        )}
       </Section>
     </div>
   );
 }
 
+const RULE_TONE: Record<StrategicRule["status"], Tone> = { ativa: "success", sugerida: "warning", inativa: "neutral" };
+const RULE_LABEL: Record<StrategicRule["status"], string> = { ativa: "Ativa", sugerida: "Sugerida", inativa: "Inativa" };
+
 function RulesSection() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["lab", "rules"], queryFn: () => api<StrategicRule[]>("/lab/rules") });
   const suggest = useMutation({
-    mutationFn: () => api("/lab/rules/suggest", { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["lab", "rules"] }),
+    mutationFn: () => api<StrategicRule[]>("/lab/rules/suggest", { method: "POST" }),
+    onSuccess: (rules) => {
+      qc.invalidateQueries({ queryKey: ["lab", "rules"] });
+      toast.success(rules.length ? `${rules.length} regra(s) sugerida(s).` : "Nenhuma regra nova sugerida.");
+    },
   });
   const patch = useMutation({
     mutationFn: (p: { id: number; status: StrategicRule["status"] }) => api(`/lab/rules/${p.id}`, { method: "PATCH", body: { status: p.status } }),
@@ -442,11 +648,17 @@ function RulesSection() {
           {rules.map((r) => (
             <li key={r.id} className="grid gap-2 py-3 md:grid-cols-[minmax(0,1fr)_auto]">
               <div>
-                <p className="text-[13.5px] text-gray-900">{r.text}</p>
-                <p className="text-[12px] text-muted">Baseada em {r.source_reports} avaliação(ões) · criada em {formatDateTime(r.created_at)}</p>
+                <p className="text-[13.5px] font-medium text-gray-900">{r.title}</p>
+                <p className="text-[13px] text-gray-800">{r.rule}</p>
+                <p className="text-[12px] text-muted">
+                  {r.segments.length ? `Segmentos: ${r.segments.join(", ")} · ` : ""}
+                  {r.context ? `Contexto: ${r.context} · ` : ""}
+                  {r.origin ? `Origem: ${r.origin}` : ""}
+                  {r.approved_at ? ` · aprovada em ${formatDateTime(r.approved_at)}` : ""}
+                </p>
               </div>
               <div className="flex items-center gap-2">
-                <Badge tone={r.status === "ativa" ? "success" : r.status === "sugerida" ? "warning" : "neutral"}>{r.status === "ativa" ? "Ativa" : r.status === "sugerida" ? "Sugerida" : "Inativa"}</Badge>
+                <Badge tone={RULE_TONE[r.status]}>{RULE_LABEL[r.status]}</Badge>
                 {r.status === "sugerida" && <Button variant="primary" size="sm" onClick={() => patch.mutate({ id: r.id, status: "ativa" })}>Aprovar</Button>}
                 {r.status === "ativa" && <Button variant="secondary" size="sm" onClick={() => patch.mutate({ id: r.id, status: "inativa" })}>Desativar</Button>}
                 {r.status === "inativa" && <Button variant="secondary" size="sm" onClick={() => patch.mutate({ id: r.id, status: "ativa" })}>Reativar</Button>}

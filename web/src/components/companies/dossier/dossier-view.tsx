@@ -95,8 +95,8 @@ export function DossierView({ companyId, onOpenPage }: { companyId: string; onOp
           <Button
             variant="secondary"
             size="sm"
-            disabled={!intel.data}
-            onClick={() => intel.data && void copyText(intel.data.output.opening, "Sugestão de abertura copiada.")}
+            disabled={!intel.data?.content?.suggested_opening}
+            onClick={() => intel.data?.content?.suggested_opening && void copyText(intel.data.content.suggested_opening, "Sugestão de abertura copiada.")}
           >
             <MessageSquareText className="size-3.5" aria-hidden="true" /> Copiar sugestão de abertura
           </Button>
@@ -155,7 +155,7 @@ export function DossierView({ companyId, onOpenPage }: { companyId: string; onOp
         {tab === "historico" && <HistoryTab companyId={c.id} />}
       </div>
 
-      <PriorityDialog open={priorityOpen} onClose={() => setPriorityOpen(false)} companyId={c.id} companyName={c.name} current={c.manual_priority ?? c.priority} />
+      <PriorityDialog open={priorityOpen} onClose={() => setPriorityOpen(false)} companyId={c.id} companyName={c.name} />
     </div>
   );
 }
@@ -172,12 +172,13 @@ async function copyContext(companyId: string) {
 function summaryText(c: CompanyDetail, r: IntelligenceReport | null): string {
   const lines = [
     `${c.name}${c.segment ? ` — ${c.segment}` : ""}`,
-    `Score: ${c.score == null ? "ainda não calculado" : Math.round(c.score)} · Prioridade: ${c.priority ?? "—"} · Completude: ${c.completeness}%`,
+    `Score: ${c.score == null ? "ainda não calculado" : Math.round(c.score)} · Prioridade: ${c.priority ?? "—"} · Completude: ${Math.round(c.completeness * 100)}%`,
     `Oportunidade principal: ${c.primary_opportunity ?? "—"}`,
   ];
   if (r) {
-    lines.push("", "Hipóteses (a validar):", ...r.output.hypotheses.map((h) => `- ${h.text}`));
-    lines.push("", `Abertura: ${r.output.opening}`);
+    const hyp = r.content?.hypotheses ?? [];
+    if (hyp.length > 0) lines.push("", "Hipóteses (a validar):", ...hyp.map((h) => `- ${h.hypothesis}`));
+    if (r.content?.suggested_opening) lines.push("", `Abertura: ${r.content.suggested_opening}`);
   }
   return lines.join("\n");
 }
@@ -200,8 +201,8 @@ function CnpjPending({ companyId, candidates }: { companyId: string; candidates:
             <div className="min-w-0 flex-1">
               <p className="font-mono tabular-nums text-gray-900">{formatCnpj(k.cnpj)}</p>
               <p className="text-[12.5px] text-gray-800">
-                {k.legal_name ?? k.trade_name ?? "Razão social não informada"}
-                {k.city && ` · ${k.city}${k.state ? `/${k.state}` : ""}`} · {k.match_reason}
+                {k.legal_name ?? "Razão social não informada"}
+                {k.found_in && k.found_in.length > 0 && ` · encontrado em ${k.found_in.join(", ")}`} · confiança {Math.round(k.confidence * 100)}%
               </p>
             </div>
             <Button variant="primary" size="sm" loading={resolve.isPending} onClick={() => resolve.mutate({ id: k.id, action: "accept" })}>

@@ -4,7 +4,7 @@ import { ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { api } from "@/lib/api";
-import type { Setting } from "@/lib/types";
+import type { SettingsMap } from "@/lib/types";
 import { useIsAdmin } from "@/components/layout/auth-context";
 import { EmptyState } from "@/components/ui/empty-state";
 
@@ -27,14 +27,11 @@ export function AdminGuard({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** Configurações administráveis como mapa chave → valor. */
+/** Configurações administráveis: GET /api/settings devolve o mapa plano {chave: valor}. */
 export function useSettings() {
   return useQuery({
     queryKey: ["settings"],
-    queryFn: async () => {
-      const list = await api<Setting[]>("/settings");
-      return Object.fromEntries(list.map((s) => [s.key, s.value])) as Record<string, unknown>;
-    },
+    queryFn: () => api<SettingsMap>("/settings"),
   });
 }
 

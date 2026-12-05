@@ -154,3 +154,20 @@ def test_inactive_reference_is_ignored(db, make_company, seeded):
     c = make_company(name="Imobiliária")
     set_cnae(c, "6821801")
     assert run(db, c)["potential"] == "indeterminado"
+
+
+def test_segment_filled_from_reference_when_empty(db, make_company):
+    from app.models import SegmentReference
+    from app.services.ticket import classify_ticket
+    db.add(SegmentReference(segment="Construção e incorporação", cnae_prefixes=["41"], keywords=[],
+                            ticket_potential="muito_alto", active=True))
+    c = make_company(name="Construtora X")
+    c.profile.cadastral = {"cnae_principal": {"codigo": "4110700", "descricao": "Incorporação de empreendimentos"}}
+    db.commit()
+    classify_ticket(db, c)
+    assert c.segment == "Construção e incorporação"
+    c2 = make_company(name="Y", segment="Imobiliário")
+    c2.profile.cadastral = {"cnae_principal": {"codigo": "4110700"}}
+    db.commit()
+    classify_ticket(db, c2)
+    assert c2.segment == "Imobiliário"

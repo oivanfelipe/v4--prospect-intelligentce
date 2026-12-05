@@ -17,6 +17,30 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { BlockSkeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
+/** Rótulos dos campos do sistema (IMPORT_FIELDS do backend). */
+const importFieldLabel: Record<string, string> = {
+  name: "Nome",
+  legal_name: "Razão social",
+  cnpj: "CNPJ",
+  phone: "Telefone",
+  website: "Site",
+  city: "Cidade",
+  state: "UF",
+  segment: "Segmento",
+  revenue: "Faturamento",
+  employees: "Funcionários",
+  email: "E-mail",
+  address: "Endereço",
+  contact_name: "Contato",
+  notes: "Observações",
+  ignore: "Ignorar",
+};
+
+const batchStatusLabel: Record<string, string> = {
+  uploaded: "Aguardando confirmação",
+  imported: "Concluído",
+};
+
 type Step = "upload" | "mapping" | "confirm" | "result";
 const STEPS: { id: Step; label: string }[] = [
   { id: "upload", label: "Arquivo" },
@@ -212,7 +236,7 @@ export function ImportWizard() {
                         value={mapping[h] ?? ""}
                         placeholder="Ignorar coluna"
                         onChange={(e) => setMapping((m) => ({ ...m, [h]: e.target.value || null }))}
-                        options={upload.fields.map((f) => ({ value: f.key, label: f.label }))}
+                        options={upload.fields.map((f) => ({ value: f, label: importFieldLabel[f] ?? f }))}
                         className="w-56"
                       />
                     </TD>
@@ -239,7 +263,7 @@ export function ImportWizard() {
                   <TH className="w-10">#</TH>
                   {upload.headers.map((h) => (
                     <TH key={h} className={cn(mapping[h] ? "text-gray-900" : "text-gray-500")}>
-                      {mapping[h] ? upload.fields.find((f) => f.key === mapping[h])?.label : "Ignorada"}
+                      {mapping[h] ? (importFieldLabel[mapping[h]!] ?? mapping[h]) : "Ignorada"}
                     </TH>
                   ))}
                 </tr>
@@ -343,8 +367,8 @@ function BatchHistory() {
                 <TH>Arquivo</TH>
                 <TH>Origem</TH>
                 <TH>Data</TH>
+                <TH className="text-right">Linhas</TH>
                 <TH className="text-right">Importadas</TH>
-                <TH className="text-right">Vinculadas</TH>
                 <TH className="text-right">Duplicidades</TH>
                 <TH className="text-right">Inválidas</TH>
                 <TH>Status</TH>
@@ -353,16 +377,16 @@ function BatchHistory() {
             <tbody>
               {(q.data ?? []).map((b) => (
                 <TR key={b.id}>
-                  <TD className="font-medium">{b.file_name}</TD>
+                  <TD className="font-medium">{b.filename}</TD>
                   <TD className="text-gray-800">{b.origin_label ?? "—"}</TD>
                   <TD className="whitespace-nowrap text-gray-700">{formatDateTime(b.created_at)}</TD>
-                  <TD className="text-right tabular-nums">{formatInt(b.imported)}</TD>
-                  <TD className="text-right tabular-nums">{formatInt(b.matched_existing)}</TD>
-                  <TD className="text-right tabular-nums">{formatInt(b.duplicates_flagged)}</TD>
-                  <TD className="text-right tabular-nums">{formatInt(b.invalid)}</TD>
+                  <TD className="text-right tabular-nums">{formatInt(b.total_rows)}</TD>
+                  <TD className="text-right tabular-nums">{formatInt(b.imported_rows)}</TD>
+                  <TD className="text-right tabular-nums">{formatInt(b.duplicate_rows)}</TD>
+                  <TD className="text-right tabular-nums">{formatInt(b.invalid_rows)}</TD>
                   <TD>
-                    <Badge tone={b.status === "erro" ? "danger" : b.status === "processando" ? "info" : "success"}>
-                      {b.status === "erro" ? "Erro" : b.status === "processando" ? "Processando" : "Concluído"}
+                    <Badge tone={b.status === "imported" ? "success" : b.status === "uploaded" ? "info" : "neutral"}>
+                      {batchStatusLabel[b.status] ?? b.status}
                     </Badge>
                   </TD>
                 </TR>

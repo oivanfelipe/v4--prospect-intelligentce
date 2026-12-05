@@ -13,9 +13,9 @@ import { ExternalLink } from "lucide-react";
 export function ExecutiveSummary({ company, report }: { company: CompanyDetail; report: IntelligenceReport | null }) {
   const c = company;
   const host = hostOf(c.website ?? c.domain);
-  const why = report?.output.hypotheses.slice(0, 2) ?? [];
+  const why = report?.content?.hypotheses?.slice(0, 2) ?? [];
   const topCase = c.case_matches[0];
-  const opening = report?.output.opening;
+  const opening = report?.content?.suggested_opening || undefined;
 
   return (
     <div className="space-y-5">
@@ -52,13 +52,15 @@ export function ExecutiveSummary({ company, report }: { company: CompanyDetail; 
           <span className="font-medium">{ticketLabel[c.ticket_potential]}</span>
         </Fact>
         <Fact label="Maturidade">
-          <Maturity level={c.marketing_maturity} />
+          <Maturity level={c.marketing_maturity ?? null} />
         </Fact>
         <Fact label="Completude">
-          <span className="tabular-nums">{formatPct100(c.completeness)}</span>
+          <span className="tabular-nums">{formatPct100(c.completeness * 100)}</span>
         </Fact>
         <Fact label="Confiança">
-          <Badge tone={c.confidence === "alta" ? "success" : c.confidence === "media" ? "warning" : "neutral"}>{confidenceLabel[c.confidence]}</Badge>
+          <Badge tone={c.confidence === "alta" ? "success" : c.confidence === "media" ? "warning" : "neutral"}>
+            {c.confidence ? confidenceLabel[c.confidence] : "—"}
+          </Badge>
         </Fact>
         <Fact label="Cases compatíveis">
           <span className="tabular-nums">{c.cases_available}</span>
@@ -77,8 +79,8 @@ export function ExecutiveSummary({ company, report }: { company: CompanyDetail; 
             <p className="text-[12px] font-medium text-gray-700">Por que prospectar</p>
             {why.length > 0 ? (
               <ul className="mt-1 list-disc space-y-1 pl-4 text-gray-900">
-                {why.map((h) => (
-                  <li key={h.text}>{h.text}</li>
+                {why.map((h, i) => (
+                  <li key={`${h.hypothesis}-${i}`}>{h.hypothesis}</li>
                 ))}
               </ul>
             ) : (
@@ -90,7 +92,8 @@ export function ExecutiveSummary({ company, report }: { company: CompanyDetail; 
             <p className="mt-1 text-gray-900">
               {topCase ? (
                 <>
-                  <span className="font-medium">{topCase.public_name}</span> <span className="text-gray-700">— {topCase.reason}</span>
+                  <span className="font-medium">{topCase.public_name ?? `Case #${topCase.case_id}`}</span>
+                  {topCase.reason && <span className="text-gray-700"> — {topCase.reason}</span>}
                 </>
               ) : (
                 <span className="text-gray-700">Nenhum case suficientemente compatível</span>

@@ -8,6 +8,7 @@ import type {
   Priority,
   ProcessingStatus,
   QualificationStatus,
+  ReportReviewStatus,
   ReviewVerdict,
   Stage,
   StageState,
@@ -124,6 +125,32 @@ export const reviewVerdictLabel: Record<ReviewVerdict, string> = {
   nao_avaliada: "Não avaliada",
 };
 
+export const reportReviewLabel: Record<ReportReviewStatus, string> = {
+  nao_revisada: "Não revisada",
+  aprovada: "Aprovada",
+  parcialmente_aprovada: "Parcial",
+  reprovada: "Reprovada",
+  nao_avaliada: "Não avaliada",
+};
+
+export const seoCheckLabel: Record<string, string> = {
+  https: "HTTPS",
+  title: "Título da página",
+  meta_description: "Meta description",
+  h1_unico: "H1 único",
+  canonical: "Canonical",
+  robots: "robots.txt",
+  sitemap: "Sitemap",
+  indexavel: "Indexável",
+  viewport: "Viewport (mobile)",
+};
+
+export const businessModelLabel: Record<string, string> = {
+  B2B: "B2B",
+  B2C: "B2C",
+  B2B2C: "B2B2C",
+};
+
 export const classificationLabel: Record<ContentClassification, string> = {
   interno: "Interno",
   confidencial: "Confidencial",
@@ -146,6 +173,7 @@ export const manualCategoryLabel: Record<string, string> = {
   contexto: "Contexto",
   dor: "Dor",
   expansao: "Expansão",
+  crm: "CRM",
   outro: "Outro",
 };
 

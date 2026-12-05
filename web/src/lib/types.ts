@@ -1,4 +1,5 @@
-/* Tipos espelhando o contrato de docs/API.md. Mudar aqui só junto com o backend. */
+/* Tipos espelhando as respostas REAIS do backend (FastAPI). Conferidos contra /api/openapi.json e
+ * contra as respostas de produção. Campos que o backend devolve como objeto aberto ficam opcionais. */
 
 export type Role = "admin" | "operador";
 
@@ -12,6 +13,7 @@ export type FinancialStatus =
 export type TicketPotential = "muito_alto" | "alto" | "medio" | "baixo" | "indeterminado";
 export type Priority = "A" | "B" | "C" | "D";
 export type Confidence = "alta" | "media" | "baixa";
+export type BusinessModel = "B2B" | "B2C" | "B2B2C";
 
 export type QualificationStatus =
   | "pendente"
@@ -35,6 +37,7 @@ export type ProcessingStatus =
   | "falha_recuperavel"
   | "falha_definitiva";
 
+/** Estágios do pipeline (ordem do backend). */
 export type Stage =
   | "identify"
   | "qualify_financial"
@@ -56,7 +59,10 @@ export type ContentClassification = "interno" | "confidencial" | "autorizado_com
 
 export type ManualInfoKind = "confirmada" | "estimativa" | "relato" | "hipotese";
 
+/** Veredito de uma dimensão ou da revisão geral (lab). */
 export type ReviewVerdict = "aprovada" | "parcialmente_aprovada" | "reprovada" | "nao_avaliada";
+/** review_status do relatório: "nao_revisada" até alguém revisar no laboratório. */
+export type ReportReviewStatus = ReviewVerdict | "nao_revisada";
 
 export type DuplicateStatus = "pendente" | "mesclada" | "distinta";
 
@@ -69,7 +75,7 @@ export type Origin =
   | "conhecimento_previo"
   | "outro";
 
-/** Estágios/etapas de informação exibidos como chips no dossiê e na tabela. */
+/** Etapas de informação exibidas como chips na tabela e no dossiê. */
 export type InfoStage = "cnpj" | "site" | "tags" | "demanda" | "noticias" | "vagas" | "cases" | "manual";
 
 export interface Page<T> {
@@ -86,8 +92,17 @@ export interface User {
   role: Role;
   can_import: boolean;
   is_active: boolean;
+  last_login_at?: string | null;
 }
 
+/** Estado de uma etapa do pipeline (`stage_states[etapa]`). */
+export interface StageStateInfo {
+  at: string | null;
+  state: StageState;
+  message: string | null;
+}
+
+/** Linha da lista de empresas (GET /api/companies). */
 export interface CompanyRow {
   id: string;
   name: string;
@@ -107,18 +122,18 @@ export interface CompanyRow {
   primary_opportunity: string | null;
   cases_available: number;
   score: number | null;
-  completeness: number; // 0..100
-  confidence: Confidence;
+  completeness: number; // fração 0..1
+  confidence: Confidence | null;
   priority: Priority | null;
   priority_is_final: boolean;
   processing_priority: number;
-  manual_priority: Priority | null;
+  manual_priority: boolean;
   processing_status: ProcessingStatus;
   qualification_status: QualificationStatus;
-  stage_states: Partial<Record<InfoStage, StageState>>;
-  has_manual_info: boolean;
-  techs_detected: string[];
-  updated_at: string;
+  stage_states?: Partial<Record<Stage, StageStateInfo>>;
+  has_manual_info?: boolean;
+  techs_detected?: string[];
+  updated_at: string | null;
 }
 
 export interface Evidence {
@@ -129,15 +144,14 @@ export interface Evidence {
   source_type: string; // brasilapi|site|busca|manual|planilha|google_ads|ia
   source_url: string | null;
   method: string | null;
-  excerpt: string | null;
   confidence: number; // 0..1
-  is_public: boolean;
-  collected_at: string;
+  collected_at: string | null;
+  superseded?: boolean;
 }
 
 export interface ManualInformation {
   id: number;
-  category: string; // faturamento|ticket|equipe|midia|contexto|dor|expansao|outro
+  category: string; // faturamento|ticket|equipe|midia|contexto|dor|expansao|crm|outro
   content: string;
   kind: ManualInfoKind;
   source: string | null;
@@ -147,18 +161,33 @@ export interface ManualInformation {
   classification: ContentClassification;
   external_use_allowed: boolean;
   ai_use_allowed: boolean;
-  structured: Record<string, unknown>;
+  structured?: Record<string, unknown>;
   is_verified: boolean;
-  created_at: string;
+  active: boolean;
+  created_at: string | null;
 }
 
 export interface Technology {
   tech_key: string;
-  label: string;
+  name: string;
+  category: string;
   status: TechStatus;
   evidence: string | null;
-  method: string | null;
   page_url: string | null;
+  method: string | null;
+  confidence: number | null;
+}
+
+export interface Signal {
+  kind: "noticia" | "vaga";
+  category: string | null;
+  title: string;
+  summary: string | null;
+  url: string | null;
+  source: string | null;
+  location: string | null;
+  published_at: string | null;
+  relevance: number | null;
 }
 
 export interface SearchDemand {
@@ -166,36 +195,80 @@ export interface SearchDemand {
   avg_monthly_searches: number | null;
   range_low: number | null;
   range_high: number | null;
-  competition: "baixa" | "media" | "alta" | null;
+  competition: string | null;
   low_bid: number | null;
   high_bid: number | null;
-  intent: "informacional" | "comercial" | "transacional" | "navegacional" | null;
+  intent: string | null;
 }
 
-export interface CaseMetric {
-  name: string;
-  value: string; // já formatado no backend
-  change?: string | null;
+export interface CaseMetricView {
+  name?: string | null;
+  value?: unknown;
+  change?: unknown;
+  [key: string]: unknown;
 }
 
 export interface CaseMatch {
   case_id: number;
-  public_name: string;
+  public_name: string | null;
   score: number;
-  reason: string;
+  reason: string | null;
   limitations: string | null;
-  metrics: CaseMetric[];
+  metrics?: CaseMetricView[];
 }
 
 export interface CnpjCandidate {
   id: number;
   cnpj: string;
   legal_name: string | null;
-  trade_name: string | null;
-  city: string | null;
-  state: string | null;
-  match_reason: string;
-  status: "pendente" | "aceito" | "rejeitado";
+  confidence: number;
+  found_in?: string[];
+  status: string; // pendente|aceito|rejeitado
+}
+
+/** `profile` do dossiê: blocos abertos gerados pelas regras determinísticas. */
+export interface CompanyProfile {
+  cadastral?: Record<string, unknown>;
+  financial?: {
+    status?: FinancialStatus;
+    reasons?: string[];
+    min_monthly_revenue?: number | null;
+    manual_revenue?: unknown;
+    revenue_confirmed?: boolean;
+    [key: string]: unknown;
+  };
+  ticket?: {
+    potential?: TicketPotential;
+    reasons?: string[];
+    prices?: { texto?: string; valor?: number; pagina?: string; trecho?: string }[];
+    [key: string]: unknown;
+  };
+  marketing?: {
+    level?: number | null;
+    points?: number | null;
+    reasons?: string[];
+    seo?: { score?: number; checks?: Record<string, boolean>; detalhes?: Record<string, unknown> };
+    ctas?: string[];
+    [key: string]: unknown;
+  };
+  business?: Record<string, unknown>;
+}
+
+export interface ScoreCriterion {
+  peso: number;
+  fracao: number;
+  motivo: string | null;
+  pontos: number;
+  avaliado: boolean;
+}
+
+/** `score_breakdown` do dossiê (fórmula ponderada). */
+export interface ScoreBreakdown {
+  criterios: Record<string, ScoreCriterion>;
+  peso_total: number;
+  peso_avaliado?: number;
+  max_possible?: number;
+  prioridade?: { valor: Priority | null; motivo: string | null; definitiva: boolean };
 }
 
 export interface CompanyDetail extends CompanyRow {
@@ -203,40 +276,23 @@ export interface CompanyDetail extends CompanyRow {
   origin_detail: string | null;
   notes: string | null;
   phone: string | null;
-  profile: {
-    cadastral: Record<string, string | number | boolean | null>;
-    financial: {
-      status: FinancialStatus;
-      reasons: string[];
-      monthly_revenue_min?: number | null;
-      monthly_revenue_max?: number | null;
-      revenue_source?: string | null;
-    };
-    ticket: { potential: TicketPotential; reasons: string[] };
-    marketing: { maturity: number | null; reasons: string[]; pagespeed_score?: number | null; seo_notes?: string[] };
-    business: {
-      products?: string[];
-      audience?: string[];
-      regions?: string[];
-      structure?: string[];
-      business_model?: string | null;
-    };
-  };
-  score_breakdown: { component: string; points: number; max: number; note?: string }[];
-  identifiers: { kind: string; value: string }[];
-  contacts: { name: string | null; role: string | null; channel: string | null }[];
-  addresses: { text: string; kind: string | null }[];
+  profile: CompanyProfile;
+  score_breakdown: ScoreBreakdown | null;
+  identifiers: { kind: string; value: string; is_primary?: boolean; source?: string | null }[];
+  contacts: { name: string | null; role: string | null; email?: string | null; phone?: string | null; source?: string | null }[];
+  addresses: { street?: string | null; number?: string | null; district?: string | null; city?: string | null; state?: string | null; zip?: string | null; source?: string | null }[];
   technologies: Technology[];
-  signals: { type: "noticia" | "vaga"; title: string; date: string | null; source: string; url: string | null }[];
+  signals: Signal[];
   search_demand: SearchDemand[];
-  pages: { url: string; page_type: string; title: string | null }[];
+  pages: { url: string; page_type: string | null; title: string | null }[];
   evidence: Evidence[];
   manual_info: ManualInformation[];
   case_matches: CaseMatch[];
   cnpj_candidates: CnpjCandidate[];
-  current_report_id: string | null;
+  current_report_id: number | null;
 }
 
+/** Corpo de POST /api/companies (CompanyCreateIn). */
 export interface CompanyCreate {
   name: string;
   legal_name?: string;
@@ -248,13 +304,7 @@ export interface CompanyCreate {
   segment?: string;
   origin?: Origin;
   origin_detail?: string;
-  contact_name?: string;
-  contact_role?: string;
   notes?: string;
-  revenue_known?: string;
-  revenue_range?: string;
-  average_ticket?: string;
-  referral_context?: string;
   start_enrichment: boolean;
   force?: boolean;
 }
@@ -278,10 +328,11 @@ export interface LocalSearchHit {
 export interface ImportUploadResult {
   batch_id: string;
   headers: string[];
-  sheets?: string[];
+  sheets?: string[] | null;
   preview_rows: Record<string, string | number | null>[];
   suggested_mapping: Record<string, string | null>;
-  fields: { key: string; label: string }[];
+  /** Chaves dos campos do sistema (ex.: "name", "cnpj"). */
+  fields: string[];
 }
 
 export interface ImportConfirmResult {
@@ -291,105 +342,180 @@ export interface ImportConfirmResult {
   invalid: number;
 }
 
+export interface ImportRow {
+  row_number: number;
+  status: string;
+  errors?: string[];
+  company_id?: string | null;
+}
+
 export interface ImportBatch {
   id: string;
-  file_name: string;
+  filename: string;
+  file_type: string;
+  sheet_name?: string | null;
   origin_label: string | null;
-  created_at: string;
-  status: "processado" | "processando" | "erro";
-  imported: number;
-  matched_existing: number;
-  duplicates_flagged: number;
-  invalid: number;
-  rows?: { line: number; status: "importada" | "vinculada" | "duplicada" | "invalida"; message: string | null }[];
+  status: string;
+  total_rows: number;
+  imported_rows: number;
+  duplicate_rows: number;
+  invalid_rows: number;
+  created_at: string | null;
+  rows?: ImportRow[];
+}
+
+export interface CompanySummary {
+  id: string;
+  name: string;
+  cnpj: string | null;
+  domain: string | null;
+  city: string | null;
+  state: string | null;
+  processing_status: ProcessingStatus | null;
 }
 
 export interface DuplicateCandidate {
-  id: string;
-  score: number;
-  reason: string;
-  status: DuplicateStatus;
-  a: { id: string; name: string; cnpj: string | null; domain: string | null; city: string | null };
-  b: { id: string; name: string; cnpj: string | null; domain: string | null; city: string | null };
+  id: number;
+  similarity: number;
+  reasons: string[];
+  status: DuplicateStatus | string;
+  company_a: CompanySummary;
+  company_b: CompanySummary;
+  created_at: string | null;
 }
 
-export interface IntelligenceOutput {
-  summary: string;
-  hypotheses: { text: string; basis: string; confidence: Confidence }[];
-  arguments: { text: string; basis: string }[];
-  solutions: { name: string; reason: string }[];
-  validation_questions: string[];
-  opening: string;
-  suggested_message: string;
-  unknowns: string[];
-  restrictions: string[];
-  sources: { label: string; url: string | null }[];
+/** Conteúdo gerado pelo LLM no estágio de inteligência (schemas/intelligence.py). */
+export interface IntelligenceContent {
+  company_summary?: string;
+  business_model?: string;
+  commercial_profile?: string;
+  prioritization_reason?: string;
+  key_evidence?: { fact: string; source: string }[];
+  primary_opportunity?: { title?: string; rationale?: string; evidence_refs?: string[] } | null;
+  secondary_opportunities?: { title?: string; rationale?: string; evidence_refs?: string[] }[];
+  hypotheses?: { hypothesis: string; based_on: string; how_to_validate: string }[];
+  quantitative_data?: { label: string; value: string; source: string }[];
+  recommended_cases?: { case_code: string; why: string; how_to_use: string; limitations: string }[];
+  applicable_solutions?: { solution: string; why: string }[];
+  commercial_arguments?: string[];
+  validation_questions?: string[];
+  opening_direction?: string;
+  suggested_opening?: string;
+  unknown_information?: string[];
+  restrictions?: string[];
+  confidence?: Confidence;
+  sources?: string[];
 }
 
+/** GET /api/companies/{id}/intelligence (e o item de lab/samples com report_id). */
 export interface IntelligenceReport {
-  id: string;
+  report_id: number;
   version: number;
-  model: string;
-  generated_at: string;
-  review_status: ReviewVerdict;
-  review_failed_reason: string | null;
-  output: IntelligenceOutput;
+  is_current: boolean;
+  review_status: ReportReviewStatus;
+  model: string | null;
+  prompt_version: string | null;
+  knowledge_version: string | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  in_sample: boolean;
+  sample_reason: string | null;
+  parent_report_id: number | null;
+  created_at: string | null;
+  created_by: string | null;
+  content: IntelligenceContent;
+}
+
+/** GET /api/companies/{id}/intelligence/versions (sem conteúdo). */
+export interface IntelligenceVersion {
+  report_id: number;
+  version: number;
+  is_current: boolean;
+  review_status: ReportReviewStatus;
+  model: string | null;
+  prompt_version: string | null;
+  created_at: string | null;
+  parent_report_id: number | null;
 }
 
 export interface TaskRow {
-  id: string;
-  company_id: string;
-  company_name: string;
+  id: number;
+  company_id: string | null;
+  company_name: string | null;
   stage: Stage;
   status: TaskStatus;
+  priority: number;
   attempts: number;
-  provider: string | null;
-  model: string | null;
+  max_attempts: number;
+  run_after: string | null;
+  locked_by: string | null;
   last_error: string | null;
-  updated_at: string;
+  finished_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
+/** GET /api/processing/usage — `consumo` por dia/provedor/modelo. */
 export interface UsageRow {
-  day: string;
-  provider: string;
-  model: string;
-  calls: number;
+  dia: string;
+  provedor: string;
+  modelo: string | null;
+  chamadas: number;
   tokens_in: number;
   tokens_out: number;
-  cost_brl: number;
+  erros_429: number;
+  cache: number;
+}
+
+export interface LimiterState {
+  key: string;
+  blocked_until: string | null;
+  remaining_requests: number | null;
+  remaining_tokens: number | null;
+  learned_daily_tokens: number | null;
+  details?: Record<string, unknown>;
+  updated_at: string | null;
 }
 
 export interface ProcessingUsage {
-  rows: UsageRow[];
-  limits: {
-    provider: string;
-    model: string;
-    window: "dia" | "minuto";
-    used: number;
-    limit: number;
-  }[];
-  rate_limiter: { provider: string; state: "ok" | "limitado" | "pausado"; retry_at: string | null }[];
+  periodo_dias: number;
+  consumo: UsageRow[];
+  limiters: LimiterState[];
 }
 
+/** GET /api/processing/overview. */
 export interface ProcessingOverview {
   paused: boolean;
-  tasks_by_status: Record<TaskStatus, number>;
-  stages_by_status: Partial<Record<Stage, Record<StageState, number>>>;
+  tasks_by_status: Partial<Record<TaskStatus, number>>;
+  tasks_by_stage: Partial<Record<Stage, Partial<Record<TaskStatus, number>>>>;
+  companies_by_processing_status: Partial<Record<ProcessingStatus, number>>;
+  companies_by_qualification_status: Partial<Record<QualificationStatus, number>>;
+  waiting_quota: number;
   ready_today: number;
-  daily_goal: number;
+  daily_ready_target: number;
+  statuses?: Record<string, string[]>;
 }
 
 export interface KnowledgeDocument {
   id: string;
   title: string;
+  slug: string;
   category: string;
   classification: ContentClassification;
+  source_url: string | null;
+  collected_at: string | null;
+  file_type: string;
+  current_version: number;
   active: boolean;
-  version: number;
+  tags: string[];
   chunks: number;
-  updated_at: string;
-  content?: string;
-  versions?: { version: number; created_at: string; created_by: string; note: string | null }[];
+  updated_at: string | null;
+}
+
+/** GET /api/knowledge/documents/{id}: documento com conteúdo atual e versões. */
+export interface KnowledgeDocumentDetail extends KnowledgeDocument {
+  content: string | null;
+  versions: { version: number; original_filename: string | null; sha256: string | null; created_at: string | null }[];
 }
 
 export interface KnowledgeHit {
@@ -402,156 +528,216 @@ export interface KnowledgeHit {
 }
 
 export interface InstructionVersion {
+  id: number;
   version: number;
-  created_at: string;
-  created_by: string;
-  active: boolean;
   content: string;
+  notes: string | null;
+  created_at?: string | null;
+  active?: boolean;
 }
 
+export interface CaseMetricDetail {
+  metric_code: string;
+  category: string | null;
+  name: string;
+  definition: string | null;
+  unit: string | null;
+  initial_value: number | null;
+  final_value: number | null;
+  initial_period: string | null;
+  final_period: string | null;
+  abs_change: number | null;
+  pct_change: number | null;
+  pp_change: number | null;
+  evidence_url: string | null;
+  text: string | null;
+  validation_status?: string | null;
+  validation_errors?: unknown;
+  calc_notes?: string | null;
+  disclosure_authorized?: boolean;
+  source?: string | null;
+  notes?: string | null;
+}
+
+/** GET /api/cases e /api/cases/{id}. Campos administrativos só vêm para admin. */
 export interface CaseRow {
   id: number;
+  case_code: string | null;
   public_name: string;
-  internal_name?: string; // só admin
-  segment: string;
-  status: "validado" | "pendente" | "rascunho";
-  authorization: "autorizado" | "nao_autorizado" | "pendente";
-  active: boolean;
-  disclosure_authorized: boolean;
-  updated_at: string;
-}
-
-export interface CaseDetail extends CaseRow {
-  metrics: {
-    name: string;
-    before: number | null;
-    after: number | null;
-    unit: string;
-    change_abs: number | null;
-    change_pct: number | null;
-    change_pp: number | null;
-    notes: string | null;
-  }[];
-  limitations: string | null;
+  segment: string | null;
+  subsegment: string | null;
+  business_model: string | null;
+  products: unknown;
+  region: string | null;
+  v4_solutions: unknown;
+  channels: unknown;
+  period: string | null;
+  executive_summary: string | null;
+  commercial_argument: string | null;
+  evidence_url: string | null;
+  metrics: CaseMetricDetail[];
+  // admin
+  client_name?: string | null;
+  website?: string | null;
+  status?: string | null;
+  is_fictitious?: boolean;
+  disclosure_authorized?: boolean;
+  owner?: string | null;
+  validation_errors?: unknown;
+  main_problem?: string | null;
+  bottleneck?: string | null;
+  objective?: string | null;
+  strategy?: string | null;
+  avg_ticket?: string | null;
+  sales_cycle?: string | null;
+  target_audience?: string | null;
+  initial_scenario?: string | null;
+  sheet_updated_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface CaseSyncRun {
   id: number;
-  started_at: string;
+  started_at: string | null;
   finished_at: string | null;
-  status: "ok" | "erro" | "executando";
-  rows_read: number;
-  cases_changed: number;
-  message: string | null;
+  status: "ok" | "erro" | "executando" | string;
+  stats: Record<string, unknown> | null;
+  errors: unknown;
+  triggered_by?: string | null;
 }
 
+/** GET /api/lab/samples — uma linha por relatório amostrado. */
 export interface SampleRow {
-  report_id: string;
+  report_id: number;
   company_id: string;
   company_name: string;
-  segment: string | null;
-  reason: string;
-  status: ReviewVerdict;
-  generated_at: string;
   version: number;
+  segment: string | null;
+  confidence: Confidence | null;
+  score: number | null;
+  sample_reason: string;
+  review_status: ReportReviewStatus;
+  prompt_version: string | null;
+  created_at: string | null;
 }
 
-export interface LabReviewDimensions {
-  elegibilidade: ReviewVerdict;
-  aderencia_segmento: ReviewVerdict;
-  oportunidade: ReviewVerdict;
-  argumentos: ReviewVerdict;
-  cases: ReviewVerdict;
-  abertura: ReviewVerdict;
-  tom: ReviewVerdict;
-  restricoes: ReviewVerdict;
+/** GET /api/lab/reports/{id}/compare/{id2}. */
+export interface LabCompare {
+  a: { report_id: number; version: number };
+  b: { report_id: number; version: number };
+  changed_fields: number;
+  fields: Record<
+    string,
+    {
+      tipo: "lista" | "objeto" | "texto";
+      status: "igual" | "alterado";
+      adicionados?: unknown[];
+      removidos?: unknown[];
+      a?: unknown;
+      b?: unknown;
+    }
+  >;
 }
 
 export interface LabMetrics {
-  total_reviewed: number;
-  sample_warning: boolean;
-  by_dimension: { dimension: string; approval_rate: number; reviewed: number }[];
-  by_version: { version: number; approval_rate: number; reviewed: number }[];
-  recurring_reasons: { reason: string; count: number }[];
+  total_revisoes: number;
+  taxa_aprovacao: number | null;
+  por_dimensao: Record<string, { verdicts: Record<string, number>; taxa_aprovada: number | null }>;
+  por_segmento: Record<string, { total: number; taxa_aprovacao: number }>;
+  por_versao_prompt: Record<string, { total: number; taxa_aprovacao: number }>;
+  motivos_recorrentes: { motivo: string; ocorrencias: number }[];
+  aviso: string | null;
 }
+
+export type RuleStatus = "sugerida" | "ativa" | "inativa";
 
 export interface StrategicRule {
   id: number;
-  text: string;
-  status: "sugerida" | "ativa" | "inativa";
-  source_reports: number;
-  created_at: string;
+  title: string;
+  rule: string;
+  context: string | null;
+  segments: string[];
+  status: RuleStatus;
+  origin: string | null;
+  origin_review_id: number | null;
+  approved_by: string | null;
+  approved_at: string | null;
 }
 
 export interface SegmentReference {
   id: number;
   segment: string;
-  ticket_potential: TicketPotential;
-  min_ticket: number | null;
-  max_ticket: number | null;
-  notes: string | null;
+  subsegment: string | null;
+  business_model: BusinessModel | null;
+  keywords: string[];
+  cnae_prefixes: string[];
+  ticket_potential: Exclude<TicketPotential, "indeterminado">;
+  ticket_min: number | null;
+  ticket_max: number | null;
+  characteristics: string | null;
+  arguments: string | null;
+  solutions: string | null;
+  source: string | null;
+  active: boolean;
 }
 
-export interface Setting {
-  key: string;
-  value: unknown;
-  group: string;
-  label: string;
-  description?: string;
-  type: "number" | "text" | "bool" | "json" | "weights";
-}
+/** GET /api/settings — mapa plano {chave: valor}. Metadados ficam em components/admin/shared.tsx. */
+export type SettingsMap = Record<string, unknown>;
 
 export interface ApiCredential {
-  id: number;
+  id: string;
   name: string;
-  prefix: string;
+  key_prefix: string;
   scopes: string[];
-  created_at: string;
+  is_active: boolean;
+  rate_limit_per_minute: number;
   last_used_at: string | null;
   revoked_at: string | null;
+  created_at: string;
 }
 
 export interface AuditEntry {
   id: number;
   at: string;
-  actor: string;
+  actor_type: string;
+  actor_id: string | null;
   action: string;
-  target: string | null;
-  details: string | null;
+  entity: string | null;
+  entity_id: string | null;
+  details: Record<string, unknown> | null;
 }
 
+/** GET /api/dashboard (chaves em português, como no backend). */
 export interface DashboardData {
-  kpis: { label: string; value: number; unit?: string; hint?: string }[];
-  by_priority: Record<Priority, number>;
-  top_segments: { segment: string; count: number }[];
-  tokens_today: { model: string; used: number; limit: number }[];
-  ready_today: { done: number; goal: number };
-  failures: { stage: Stage; count: number }[];
-  approval_rate: number;
+  empresas: { importadas: number; elegiveis: number; desqualificadas: number };
+  prontas: { total: number; hoje: number; meta_diaria: number; percentual_da_meta: number | null };
+  em_processamento: number;
+  prioridade: Record<string, number>;
+  segmentos_top10: { segmento: string; empresas: number }[];
+  consumo_hoje: { provedor: string; modelo: string; requisicoes: number; tokens_in: number; tokens_out: number }[];
+  limites_ia: { chave: string; bloqueado_ate: string | null; restante_requisicoes: number | null; restante_tokens: number | null; limite_diario_aprendido: number | null }[];
+  falhas_24h: { total: number; recentes: { estagio: string; erro: string; em: string }[] };
+  tempo_medio_processamento_s: number | null;
+  laboratorio: { taxa_aprovacao: number | null; total_revisoes: number; aviso: string | null };
 }
 
 export interface ExternalContext {
   schema_version: "1.0";
-  company: Record<string, unknown>;
+  company_id: string;
+  [key: string]: unknown;
 }
 
-/** GET /api/companies/{id}/history — status e score ao longo do tempo. */
+/** GET /api/companies/{id}/history */
 export interface CompanyHistory {
-  status: { at: string; from: ProcessingStatus | null; to: ProcessingStatus; reason: string | null }[];
-  score: { at: string; score: number | null; priority: Priority | null; reason: string }[];
-}
-
-/** GET /api/lab/reports/{a}/compare/{b} — diferenças entre duas versões do mesmo relatório. */
-export interface LabCompare {
-  a: { report_id: string; version: number };
-  b: { report_id: string; version: number };
-  changes: { section: string; before: string | null; after: string | null }[];
+  status: { field: string; old_value: string | null; new_value: string | null; reason: string | null; actor: string | null; at: string | null }[];
+  score: { score: number | null; completeness: number | null; priority: Priority | null; breakdown?: unknown; weights_version?: string | null; reason: string | null; at: string | null }[];
 }
 
 /** POST /api/admin/api-credentials — a chave em texto aparece só nesta resposta. */
 export interface CreatedCredential {
-  credential: ApiCredential;
-  key: string;
+  id: string;
+  api_key: string;
+  warning: string;
 }
 
 /** Linha de integração derivada de /api/processing/usage e /api/settings. */
@@ -559,14 +745,10 @@ export interface IntegrationStatus {
   id: string;
   name: string;
   description: string;
-  state: "ativa" | "desligada" | "sem_credencial" | "com_erro";
+  state: "ativa" | "sem_dados" | "desligada" | "sem_credencial" | "com_erro";
   detail: string;
   last_success_at: string | null;
 }
 
-export interface LabReportView {
-  report: IntelligenceReport;
-  company_name: string;
-  segment: string | null;
-  reason: string;
-}
+/** GET /api/lab/reports/{id} (rota nova): mesmo formato de GET /companies/{id}/intelligence. */
+export type LabReport = IntelligenceReport & { company_id: string; company_name: string };

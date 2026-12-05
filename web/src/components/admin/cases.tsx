@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RefreshCw } from "lucide-react";
 import { api, download } from "@/lib/api";
-import type { CaseDetail, CaseRow, CaseSyncRun } from "@/lib/types";
-import { formatDateTime, formatPct100 } from "@/lib/format";
+import type { CaseRow, CaseSyncRun } from "@/lib/types";
+import { formatDateTime, formatInt, formatPct100 } from "@/lib/format";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/overlay";
@@ -12,12 +12,19 @@ import { Section } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BlockSkeleton } from "@/components/ui/skeleton";
 import { TableWrap, DataTable, THead, TH, TR, TD } from "@/components/ui/table";
-import { formatInt } from "@/lib/format";
 
-const statusTone: Record<CaseRow["status"], Tone> = { validado: "success", pendente: "warning", rascunho: "neutral" };
-const authTone: Record<CaseRow["authorization"], Tone> = { autorizado: "info", nao_autorizado: "danger", pendente: "warning" };
-const authLabel: Record<CaseRow["authorization"], string> = { autorizado: "Autorizado", nao_autorizado: "Não autorizado", pendente: "Pendente" };
-const statusLabel: Record<CaseRow["status"], string> = { validado: "Validado", pendente: "Pendente", rascunho: "Rascunho" };
+/** Valores de status e validação vêm da planilha; o que não for conhecido aparece como está. */
+const statusTone: Record<string, Tone> = { validado: "success", pendente: "warning", rascunho: "neutral" };
+const statusLabel = (s: string | null | undefined): string => (s ? (s.charAt(0).toUpperCase() + s.slice(1)).replace(/_/g, " ") : "—");
+
+const runTone: Record<string, Tone> = { ok: "success", erro: "danger", executando: "info" };
+const runLabel: Record<string, string> = { ok: "Concluída", erro: "Erro", executando: "Executando" };
+
+function statsText(stats: Record<string, unknown> | null): string {
+  if (!stats) return "—";
+  const parts = Object.entries(stats).map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+  return parts.length ? parts.join(" · ") : "—";
+}
 
 export function CasesAdmin() {
   const qc = useQueryClient();
@@ -57,11 +64,11 @@ export function CasesAdmin() {
               <THead>
                 <tr>
                   <TH>Nome público</TH>
-                  <TH>Nome interno</TH>
+                  <TH>Cliente (interno)</TH>
                   <TH>Segmento</TH>
-                  <TH>Validação</TH>
-                  <TH>Autorização</TH>
+                  <TH>Status</TH>
                   <TH>Divulgação</TH>
+                  <TH>Fictício</TH>
                   <TH>Atualizado</TH>
                 </tr>
               </THead>
@@ -73,11 +80,11 @@ export function CasesAdmin() {
                         {c.public_name}
                       </button>
                     </TD>
-                    <TD className="text-gray-700">{c.internal_name ?? "—"}</TD>
-                    <TD>{c.segment}</TD>
-                    <TD><Badge tone={statusTone[c.status]}>{statusLabel[c.status]}</Badge></TD>
-                    <TD><Badge tone={authTone[c.authorization]}>{authLabel[c.authorization]}</Badge></TD>
+                    <TD className="text-gray-700">{c.client_name ?? "—"}</TD>
+                    <TD>{c.segment ?? "—"}</TD>
+                    <TD><Badge tone={statusTone[c.status ?? ""] ?? "neutral"}>{statusLabel(c.status)}</Badge></TD>
                     <TD>{c.disclosure_authorized ? "Autorizada" : "Não"}</TD>
+                    <TD>{c.is_fictitious ? "Sim" : "Não"}</TD>
                     <TD className="whitespace-nowrap text-gray-700">{formatDateTime(c.updated_at)}</TD>
                   </TR>
                 ))}
@@ -100,9 +107,8 @@ export function CasesAdmin() {
                   <TH>Início</TH>
                   <TH>Término</TH>
                   <TH>Situação</TH>
-                  <TH className="text-right">Linhas lidas</TH>
-                  <TH className="text-right">Cases alterados</TH>
-                  <TH>Mensagem</TH>
+                  <TH>Origem</TH>
+                  <TH>Resumo</TH>
                 </tr>
               </THead>
               <tbody>
@@ -110,10 +116,9 @@ export function CasesAdmin() {
                   <TR key={r.id}>
                     <TD className="whitespace-nowrap">{formatDateTime(r.started_at)}</TD>
                     <TD className="whitespace-nowrap">{formatDateTime(r.finished_at)}</TD>
-                    <TD><Badge tone={r.status === "erro" ? "danger" : r.status === "ok" ? "success" : "info"}>{r.status === "ok" ? "Concluída" : r.status === "erro" ? "Erro" : "Executando"}</Badge></TD>
-                    <TD className="text-right tabular-nums">{formatInt(r.rows_read)}</TD>
-                    <TD className="text-right tabular-nums">{formatInt(r.cases_changed)}</TD>
-                    <TD className="max-w-[320px] truncate text-gray-700">{r.message ?? "—"}</TD>
+                    <TD><Badge tone={runTone[r.status] ?? "neutral"}>{runLabel[r.status] ?? r.status}</Badge></TD>
+                    <TD className="text-gray-700">{r.triggered_by ?? "—"}</TD>
+                    <TD className="max-w-[360px] truncate text-gray-700" title={statsText(r.stats)}>{statsText(r.stats)}</TD>
                   </TR>
                 ))}
               </tbody>
@@ -130,52 +135,58 @@ export function CasesAdmin() {
 }
 
 function CaseDetailView({ id }: { id: number }) {
-  const q = useQuery({ queryKey: ["cases", id], queryFn: () => api<CaseDetail>(`/cases/${id}`) });
+  const q = useQuery({ queryKey: ["cases", id], queryFn: () => api<CaseRow>(`/cases/${id}`) });
   if (q.isPending) return <div className="p-5"><BlockSkeleton lines={6} /></div>;
   if (q.isError) return <EmptyState title="Não foi possível carregar o case" />;
   const c = q.data;
+  const metrics = c.metrics ?? [];
   return (
     <div className="space-y-6 p-5 text-[13px]">
       <div className="flex flex-wrap gap-2">
-        <Badge tone={statusTone[c.status]}>{statusLabel[c.status]}</Badge>
-        <Badge tone={authTone[c.authorization]}>{authLabel[c.authorization]}</Badge>
+        <Badge tone={statusTone[c.status ?? ""] ?? "neutral"}>{statusLabel(c.status)}</Badge>
         <Badge tone={c.disclosure_authorized ? "info" : "neutral"}>{c.disclosure_authorized ? "Divulgação autorizada" : "Sem divulgação"}</Badge>
+        {c.is_fictitious && <Badge tone="warning">Fictício</Badge>}
       </div>
       <Section title="Indicadores" description="Variações são calculadas a partir de antes e depois. Pontos percentuais (pp) para taxas.">
-        <TableWrap className="rounded-md border border-gray-200">
-          <DataTable aria-label="Indicadores do case">
-            <THead>
-              <tr>
-                <TH>Indicador</TH>
-                <TH className="text-right">Antes</TH>
-                <TH className="text-right">Depois</TH>
-                <TH className="text-right">Variação</TH>
-                <TH>Notas</TH>
-              </tr>
-            </THead>
-            <tbody>
-              {c.metrics.map((m) => (
-                <TR key={m.name}>
-                  <TD className="font-medium">{m.name}</TD>
-                  <TD className="text-right tabular-nums">{m.before ?? "—"} {m.unit}</TD>
-                  <TD className="text-right tabular-nums">{m.after ?? "—"} {m.unit}</TD>
-                  <TD className="text-right tabular-nums">
-                    {m.change_pct != null ? formatPct100(m.change_pct) : "—"}
-                    {m.change_pp != null && <span className="ml-1 text-gray-700">({m.change_pp.toLocaleString("pt-BR")} pp)</span>}
-                  </TD>
-                  <TD className="max-w-[220px] text-gray-700">{m.notes ?? "—"}</TD>
-                </TR>
-              ))}
-            </tbody>
-          </DataTable>
-        </TableWrap>
+        {metrics.length === 0 ? (
+          <p className="text-[13px] text-gray-700">Nenhum indicador autorizado para exibição.</p>
+        ) : (
+          <TableWrap className="rounded-md border border-gray-200">
+            <DataTable aria-label="Indicadores do case">
+              <THead>
+                <tr>
+                  <TH>Indicador</TH>
+                  <TH className="text-right">Antes</TH>
+                  <TH className="text-right">Depois</TH>
+                  <TH className="text-right">Variação</TH>
+                  <TH>Notas</TH>
+                </tr>
+              </THead>
+              <tbody>
+                {metrics.map((m) => (
+                  <TR key={m.metric_code}>
+                    <TD className="font-medium">{m.name}</TD>
+                    <TD className="text-right tabular-nums">{m.initial_value ?? "—"} {m.unit ?? ""}</TD>
+                    <TD className="text-right tabular-nums">{m.final_value ?? "—"} {m.unit ?? ""}</TD>
+                    <TD className="text-right tabular-nums">
+                      {m.pct_change != null ? formatPct100(m.pct_change) : m.abs_change != null ? formatInt(m.abs_change) : "—"}
+                      {m.pp_change != null && <span className="ml-1 text-gray-700">({m.pp_change.toLocaleString("pt-BR")} pp)</span>}
+                    </TD>
+                    <TD className="max-w-[220px] text-gray-700">{m.calc_notes ?? m.notes ?? "—"}</TD>
+                  </TR>
+                ))}
+              </tbody>
+            </DataTable>
+          </TableWrap>
+        )}
       </Section>
-      {c.limitations && (
+      {c.executive_summary && <p className="text-gray-800">{c.executive_summary}</p>}
+      {c.main_problem && (
         <p className="text-gray-800">
-          <span className="font-medium">Limitações:</span> {c.limitations}
+          <span className="font-medium">Problema:</span> {c.main_problem}
         </p>
       )}
-      <p className="text-[12px] text-muted">Atualizado em {formatDateTime(c.updated_at)} · {formatInt(c.metrics.length)} indicador(es)</p>
+      <p className="text-[12px] text-muted">Atualizado em {formatDateTime(c.updated_at)} · {formatInt(metrics.length)} indicador(es)</p>
     </div>
   );
 }

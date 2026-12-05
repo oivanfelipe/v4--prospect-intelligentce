@@ -163,6 +163,13 @@ def classify_ticket(db: Session, company: Company) -> dict[str, Any]:
         if ref is not None:
             potential = ref.ticket_potential
             reference_id = ref.id
+            # preenche segmento a partir da referência quando não há valor (nunca sobrescreve o informado)
+            if not company.segment:
+                company.segment = ref.segment
+                if ref.subsegment and not company.subsegment:
+                    company.subsegment = ref.subsegment
+            if ref.business_model and not company.business_model:
+                company.business_model = ref.business_model
             reasons.append(f"referência de segmento '{ref.segment}' ({matched_by})")
         else:
             potential = TicketPotential.indeterminado.value
