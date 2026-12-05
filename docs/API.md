@@ -76,7 +76,11 @@ Campos padronizados: `name, legal_name, cnpj, phone, website, city, state, segme
 | GET | /api/knowledge/instructions/versions (A) | |
 | GET | /api/cases | cases (operador: só autorizados e ativos, sem nome interno) |
 | GET | /api/cases/{id} | + métricas |
-| POST | /api/cases/sync (A) | sincroniza Google Sheets agora |
+| POST | /api/cases/sync (A) | sincroniza agora pela fonte configurada (link ou service account) |
+| POST | /api/cases/upload (A) | multipart `file` (.xlsx no formato do template): importa e sincroniza |
+| GET | /api/cases/source (A) | fonte ativa (`link` \| `service_account` \| `nenhuma`) + última execução |
+| PUT | /api/cases/source (A) | `{link}` do Google Sheets compartilhado por link; salva e sincroniza |
+| DELETE | /api/cases/source (A) | remove o link (cases importados permanecem) |
 | GET | /api/cases/sync-runs (A) | histórico de sincronização |
 | GET | /api/cases/template | baixa template XLSX |
 | GET | /api/arguments · /api/icp-criteria (A) | espelho das abas |

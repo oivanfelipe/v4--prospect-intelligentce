@@ -68,6 +68,7 @@ Ordem (a primeira que se aplica decide):
 1. **Faturamento manual confirmado** (`is_verified` ou `kind=confirmada`, `structured.monthly_revenue`): `elegivel_confirmado` se >= `qualification.min_monthly_revenue` (R$ 100 mil/mês), senão `inelegivel_confirmado`. Marca `revenue_confirmed = true`.
 2. **Regulatório**:
    - MEI (`opcao_pelo_mei` ou porte MEI): política `qualification.mei_policy` (padrão `inelegivel_confirmado`; teto legal R$ 81 mil/ano).
+   - Natureza jurídica fora do ICP (decisão do solicitante, 2026-12-05): grupos `qualification.excluded_legal_nature_groups` (padrão `1` administração pública, `3` entidades sem fins lucrativos — associações, fundações, organizações religiosas, sindicatos, partidos, condomínios —, `5` organizações internacionais) e códigos avulsos `qualification.excluded_legal_nature_codes` (ex.: `2011` empresa pública, não excluída por padrão). Política `qualification.legal_nature_policy` (padrão `inelegivel_confirmado`). Usa o código da Receita; sem código, reconhece pelo texto. **Vence até faturamento manual confirmado**, porque é critério de ICP, não de porte.
    - Situação cadastral diferente de ATIVA: política `qualification.inactive_policy` (padrão `inelegivel_confirmado`).
 3. **Faturamento manual sem confirmação** (relato/estimativa): `provavelmente_elegivel` ou `provavelmente_inelegivel`.
 4. **Indicadores de porte**: ME ⇒ `provavelmente_inelegivel`; EPP ⇒ `indeterminado` (faixa cruza R$ 1,2 mi); DEMAIS ⇒ `provavelmente_elegivel`; sem porte ⇒ `indeterminado`.

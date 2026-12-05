@@ -1,6 +1,15 @@
-# Planilha de cases (Google Sheets)
+# Planilha de cases (upload, link do Google Sheets ou service account)
 
-Fonte de verdade da biblioteca de cases, indicadores, argumentos comerciais, critérios de ICP e referências de mercado. O sistema **lê** a planilha (somente leitura, service account) e **nunca escreve** nela. O modelo pronto para preencher está em `backend/templates/cases_template.xlsx`, gerado por `backend/scripts/build_cases_template.py`, e pode ser baixado em `GET /api/cases/template`.
+Fonte de verdade da biblioteca de cases, indicadores, argumentos comerciais, critérios de ICP e referências de mercado. A biblioteca de cases é **opcional**: sem ela o app funciona e o matching informa "nenhum case compatível". O sistema **lê** a planilha e **nunca escreve** nela.
+
+## Fontes (Admin → Cases → Planilha de cases)
+| Fonte | Como | Atualização | Privacidade |
+|---|---|---|---|
+| **Upload de .xlsx** | No Google Sheets: Arquivo → Fazer download → .xlsx; enviar em "Enviar arquivo" (`POST /api/cases/upload`) | Pontual: reenviar quando mudar | A mais privada (nada fica público) |
+| **Link do Google Sheets** | Compartilhar como "Qualquer pessoa com o link: leitor" e colar o link (`PUT /api/cases/source`) | Agora + automática a cada `cases.sync_interval_hours` (6 h) e pelo botão "Sincronizar agora" | Quem tiver o link vê a planilha |
+| **Service account** | `V4SI_GOOGLE_SERVICE_ACCOUNT_FILE` + `V4SI_CASES_SPREADSHEET_ID` | Igual ao link | Planilha privada, compartilhada só com a service account |
+
+Precedência: link configurado no app > service account > nenhuma. Remover o link (`DELETE /api/cases/source`) não apaga os cases já importados. As abas são reconhecidas sem diferenciar maiúsculas/acentos; números, datas e percentuais nativos do XLSX são convertidos para o formato pt-BR antes da validação. O modelo pronto para preencher está em `backend/templates/cases_template.xlsx`, gerado por `backend/scripts/build_cases_template.py`, e pode ser baixado em `GET /api/cases/template`.
 
 Esta página descreve as colunas. A definição das colunas está em `backend/app/services/sheets_sync.py` (fonte única); se ela mudar, regenere o template e atualize esta página.
 
@@ -174,7 +183,7 @@ Guarda de segurança: se uma aba que já tinha registros chega sem nenhuma linha
 
 **Estatísticas por aba** (gravadas em `sheet_sync_runs.stats`): `importados` (criados), `alterados` (existentes com mudança), `sem_alteracao`, `inativados`, `invalidos` (importados com `validation_errors`) e `erros` (não importados).
 
-**Status da execução** (`sheet_sync_runs.status`): `ok`, `com_erros`, `nao_configurado` (faltam `V4SI_GOOGLE_SERVICE_ACCOUNT_FILE` ou `V4SI_CASES_SPREADSHEET_ID`), `falha` (erro ao ler a planilha; a mensagem não inclui credenciais).
+**Status da execução** (`sheet_sync_runs.status`): `ok`, `com_erros`, `nao_configurado` (nenhuma fonte: sem link, sem service account), `falha` (erro ao ler a planilha; a mensagem não inclui credenciais).
 
 **Disparo.** `POST /api/cases/sync` (admin). Não há agendamento periódico nesta versão.
 

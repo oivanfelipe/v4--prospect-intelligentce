@@ -226,7 +226,7 @@ def test_sync_without_configuration_registers_nao_configurado(db):
     run = sync_from_sheets(db, triggered_by="teste")
     db.commit()
     assert isinstance(run, SheetSyncRun)
-    assert run.status == "nao_configurado" and "Google Sheets não configurado" in run.errors[0]
+    assert run.status == "nao_configurado" and "sem fonte" in run.errors[0]
     assert run.finished_at is not None
 
 

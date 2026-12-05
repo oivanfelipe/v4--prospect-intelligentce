@@ -1,14 +1,16 @@
 """Qualificação financeira por regras (sem IA). Ver docs/SCORING.md.
 
-Ordem de decisão (a primeira que se aplica define o status):
+Ordem de decisão (a primeira que se aplica define o status; natureza jurídica fora do ICP vence até o manual):
   1. faturamento mensal MANUAL CONFIRMADO (is_verified ou kind=confirmada) -> elegível/inelegível confirmado;
-  2. regulatório: MEI ativo (teto legal R$ 81 mil/ano) ou situação cadastral != ATIVA -> política configurável;
+  2. regulatório: MEI ativo (teto legal R$ 81 mil/ano), situação cadastral != ATIVA ou natureza jurídica fora do ICP
+     (administração pública, entidade sem fins lucrativos, organização internacional) -> política configurável;
   3. faturamento mensal manual não confirmado (relato/estimativa) -> provavelmente elegível/inelegível;
   4. indicadores: porte ME -> provavelmente inelegível; EPP -> indeterminado; DEMAIS -> provavelmente elegível.
 Sinais fracos (capital social, idade, grupo com filiais) só ajustam o porte ME para indeterminado quando combinados.
 Capital social NUNCA é tratado como faturamento.
 Divergência entre dado automático e manual gera Evidence field="conflito:faturamento" (o manual vence).
 """
+import re
 from datetime import date
 from typing import Any
 
@@ -79,11 +81,54 @@ def _years_since(iso: str | None) -> float | None:
     return round((date.today() - d).days / 365.25, 1)
 
 
+_NATURE_GROUPS = {"1": "administração pública", "3": "entidade sem fins lucrativos",
+                  "5": "organização internacional"}
+# quando só há o texto da natureza (sem código), identifica o grupo por palavras-chave
+_NATURE_KEYWORDS = {
+    "1": ("orgao publico", "autarquia", "fundacao publica", "poder executivo", "poder legislativo",
+          "poder judiciario", "municipio", "estado ou distrito", "uniao", "consorcio publico",
+          "administracao publica", "fundo publico"),
+    "3": ("associacao", "fundacao privada", "organizacao religiosa", "organizacao social", "partido politico",
+          "entidade sindical", "servico social autonomo", "condominio", "comunidade indigena",
+          "sem fins lucrativos", "entidade de mediacao"),
+    "5": ("organizacao internacional", "representacao diplomatica"),
+}
+
+
+def _excluded_legal_nature(db: Session, cad: dict[str, Any]) -> str | None:
+    """Descrição da natureza jurídica quando ela está fora do ICP; None caso contrário ou se desconhecida."""
+    from app.services.knowledge import strip_accents
+
+    code = str(cad.get("codigo_natureza_juridica") or "").strip()
+    text = str(cad.get("natureza_juridica") or "").strip()
+    if not code:  # algumas fontes trazem "399-9 - Associação Privada"
+        m = re.match(r"\s*(\d{3})-?(\d)", text)
+        code = (m.group(1) + m.group(2)) if m else ""
+    groups = {str(g) for g in get_setting(db, "qualification.excluded_legal_nature_groups") or []}
+    codes = {re.sub(r"\D", "", str(c)) for c in get_setting(db, "qualification.excluded_legal_nature_codes") or []}
+    label = text or code
+    if code:
+        if code in codes:
+            return f"{label} (código {code})"
+        if code[0] in groups:
+            return f"{label} ({_NATURE_GROUPS.get(code[0], 'grupo ' + code[0])})"
+        return None
+    norm = strip_accents(text).lower()
+    for group, words in _NATURE_KEYWORDS.items():
+        if group in groups and any(w in norm for w in words):
+            return f"{text} ({_NATURE_GROUPS[group]})"
+    return None
+
+
 def _regulatory(db: Session, cad: dict[str, Any]) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     if cad.get("opcao_mei") or cad.get("porte") == "MEI":
         out.append((_policy(db, "qualification.mei_policy", FinancialStatus.inelegivel_confirmado.value),
                     "MEI: teto legal de R$ 81 mil/ano de faturamento"))
+    nature = _excluded_legal_nature(db, cad)
+    if nature:
+        out.append((_policy(db, "qualification.legal_nature_policy", FinancialStatus.inelegivel_confirmado.value),
+                    f"natureza jurídica fora do ICP: {nature}"))
     sit = cad.get("situacao_cadastral")
     if sit and sit != "ATIVA":
         out.append((_policy(db, "qualification.inactive_policy", FinancialStatus.inelegivel_confirmado.value),
@@ -157,7 +202,8 @@ def classify_financial(db: Session, company: Company) -> dict[str, Any]:
 
     reasons: list[str] = []
     revenue_confirmed = False
-    if manual and manual["confirmed"]:  # 1. manual confirmado vence tudo
+    nature_excluded = bool(cad) and _excluded_legal_nature(db, cad) is not None
+    if manual and manual["confirmed"] and not nature_excluded:  # 1. manual confirmado vence (exceto fora do ICP)
         status = manual_status
         revenue_confirmed = True
         reasons.append(f"faturamento mensal confirmado manualmente: R$ {manual['value']:,.2f}")

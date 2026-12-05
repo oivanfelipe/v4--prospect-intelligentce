@@ -94,13 +94,13 @@ def _loop(worker_id: str) -> None:
 
 
 def _scheduler() -> None:
-    """Tarefas periódicas leves: sincronização dos cases (Google Sheets) a cada `cases.sync_interval_hours`."""
+    """Tarefas periódicas leves: sincronização dos cases (link do Sheets ou service account) a cada `cases.sync_interval_hours`."""
     last_sync = 0.0
     while not _stop.is_set():
-        s = get_settings()
-        if s.cases_spreadsheet_id and s.google_service_account_file:
-            db = SessionLocal()
-            try:
+        db = SessionLocal()
+        try:
+            from app.services.sheets_sync import cases_source
+            if cases_source(db)["type"] != "nenhuma":
                 hours = float(get_setting(db, "cases.sync_interval_hours"))
                 if hours > 0 and time.time() - last_sync >= hours * 3600:
                     from app.services.sheets_sync import sync_from_sheets
@@ -108,12 +108,12 @@ def _scheduler() -> None:
                     db.commit()
                     last_sync = time.time()
                     log.info("sincronização de cases: %s", run.status)
-            except Exception:  # noqa: BLE001
-                db.rollback()
-                log.exception("falha na sincronização agendada de cases")
-                last_sync = time.time()
-            finally:
-                db.close()
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("falha na sincronização agendada de cases")
+            last_sync = time.time()
+        finally:
+            db.close()
         _stop.wait(300)
 
 

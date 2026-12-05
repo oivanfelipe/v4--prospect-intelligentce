@@ -10,6 +10,10 @@ DEFAULTS: dict[str, Any] = {
     "qualification.min_monthly_revenue": 100_000,
     "qualification.mei_policy": "inelegivel_confirmado",
     "qualification.inactive_policy": "inelegivel_confirmado",  # situação cadastral != ATIVA
+    # natureza jurídica excluída do ICP (1 = administração pública, 3 = sem fins lucrativos, 5 = org. internacionais)
+    "qualification.excluded_legal_nature_groups": ["1", "3", "5"],
+    "qualification.excluded_legal_nature_codes": [],  # códigos específicos, ex.: "2011" (empresa pública)
+    "qualification.legal_nature_policy": "inelegivel_confirmado",
     "qualification.probably_ineligible_policy": "suspender",  # suspender | revisar | continuar
     "score.weights": {"financeiro": 30, "ticket": 25, "maturidade": 20, "icp": 10, "case": 10, "momento": 5},
     "score.maturity_points": {"0": 0.2, "1": 0.4, "2": 1.0, "3": 1.0, "4": 0.7},  # fração do peso
@@ -46,6 +50,7 @@ DEFAULTS: dict[str, Any] = {
     "cache.website_days": 30,
     "demand.uf_geo_targets": {},  # UF -> geoTargetConstant id do Google Ads (ex.: {"SP": 1234}); vazio = só Brasil
     "lab.sample_rate": 0.10,
+    "cases.sheet_link": "",  # link do Google Sheets compartilhado por link (leitor); vazio = upload/service account
     "cases.sync_interval_hours": 6,  # 0 desativa a sincronização automática
     "matching.weights": {"desafio": 30, "modelo": 25, "segmento": 20, "solucao": 15, "resultados": 10},
     "matching.min_score": 45,

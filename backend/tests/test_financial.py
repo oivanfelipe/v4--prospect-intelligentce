@@ -155,3 +155,40 @@ def test_status_history_is_written(db, empresa):
     h = db.scalars(select(CompanyStatusHistory).where(CompanyStatusHistory.company_id == c.id,
                                                       CompanyStatusHistory.field == "financial_status")).all()
     assert h and h[-1].new_value == "provavelmente_inelegivel"
+
+
+@pytest.mark.parametrize("code,nature", [("3999", "Associação Privada"), ("3069", "Fundação Privada"),
+                                         ("1031", "Órgão Público do Poder Executivo Municipal"),
+                                         ("5002", "Organização Internacional")])
+def test_excluded_legal_nature_is_confirmed_ineligible(db, empresa, code, nature):
+    res = run(db, empresa(cad(porte="DEMAIS", codigo_natureza_juridica=code, natureza_juridica=nature)))
+    assert res["status"] == "inelegivel_confirmado"
+    assert any("natureza jurídica fora do ICP" in r for r in res["reasons"])
+
+
+def test_legal_nature_detected_from_text_when_code_missing(db, empresa):
+    res = run(db, empresa(cad(porte="DEMAIS", natureza_juridica="Associação Privada")))
+    assert res["status"] == "inelegivel_confirmado"
+    res = run(db, empresa(cad(porte="DEMAIS", natureza_juridica="399-9 - Associação Privada")))
+    assert res["status"] == "inelegivel_confirmado"
+
+
+def test_business_legal_nature_is_not_excluded(db, empresa):
+    res = run(db, empresa(cad(porte="DEMAIS", codigo_natureza_juridica="2062",
+                              natureza_juridica="Sociedade Empresária Limitada")))
+    assert res["status"] == "provavelmente_elegivel"
+
+
+def test_excluded_legal_nature_wins_over_manual_verified_revenue(db, empresa):
+    c = empresa(cad(porte="DEMAIS", codigo_natureza_juridica="3999", natureza_juridica="Associação Privada"))
+    manual(db, c, revenue=900_000, verified=True, kind="confirmada")
+    assert run(db, c)["status"] == "inelegivel_confirmado"
+
+
+def test_legal_nature_exclusion_is_configurable(db, empresa):
+    set_setting(db, "qualification.excluded_legal_nature_groups", ["1"])
+    set_setting(db, "qualification.excluded_legal_nature_codes", ["2011"])
+    db.commit()
+    assert run(db, empresa(cad(codigo_natureza_juridica="3999")))["status"] == "provavelmente_elegivel"
+    assert run(db, empresa(cad(codigo_natureza_juridica="2011", natureza_juridica="Empresa Pública")))["status"] \
+        == "inelegivel_confirmado"

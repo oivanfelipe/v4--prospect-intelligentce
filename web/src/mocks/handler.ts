@@ -348,6 +348,10 @@ on("GET", "/knowledge/instructions/versions", () => instructions);
 /* ---------------- Cases ---------------- */
 on("GET", "/cases", () => cases);
 on("GET", "/cases/sync-runs", () => D.CASE_RUNS);
+on("GET", "/cases/source", () => ({ type: "nenhuma", last_run: null }));
+on("PUT", "/cases/source", () => ({ id: 99, status: "ok", stats: {}, errors: [] }));
+on("DELETE", "/cases/source", () => ({ ok: true }));
+on("POST", "/cases/upload", () => ({ id: 98, status: "ok", stats: {}, errors: [] }));
 on("POST", "/cases/sync", () => ({ ...D.CASE_RUNS[0], id: D.CASE_RUNS[0].id + 1, started_at: new Date().toISOString(), finished_at: new Date().toISOString(), triggered_by: "Ana Ribeiro" }));
 on("GET", "/cases/(\\d+)", (m): CaseRow => {
   const d = D.CASE_DETAILS[Number(m[1])];

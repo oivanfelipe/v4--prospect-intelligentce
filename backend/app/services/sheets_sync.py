@@ -523,7 +523,86 @@ def _sync_refs(db: Session, tabs: dict[str, list[dict[str, Any]]], errors: list[
     return st
 
 
-# ------------------------------------------------------------------ leitura (rede) e execução
+# ------------------------------------------------------------------ leitura (rede/arquivo) e execução
+_SHEET_ID_RE = re.compile(r"/spreadsheets/d/([A-Za-z0-9_-]{20,})")
+
+
+def parse_sheet_link(url: str) -> str | None:
+    """Extrai o ID de um link do Google Sheets (ou aceita o próprio ID)."""
+    url = (url or "").strip()
+    m = _SHEET_ID_RE.search(url)
+    if m:
+        return m.group(1)
+    return url if re.fullmatch(r"[A-Za-z0-9_-]{20,}", url) else None
+
+
+def _cell_text(cell: Any) -> str:
+    """Converte a célula do XLSX no mesmo texto que o Google Sheets exibiria (padrão pt-BR)."""
+    v = cell.value
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "sim" if v else "não"
+    if isinstance(v, datetime):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, date):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, (int, float)):
+        number = float(v)
+        if "%" in (cell.number_format or ""):
+            number *= 100
+        if number.is_integer():
+            return str(int(number))
+        return repr(round(number, 10)).replace(".", ",")
+    return str(v).strip()
+
+
+def read_xlsx_tabs(content: bytes) -> dict[str, list[dict[str, Any]]]:
+    """Lê as abas de sincronização de um XLSX (upload ou exportação do Google Sheets). Valores como texto."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    wb = load_workbook(BytesIO(content), read_only=True, data_only=True)
+    by_canon = {_canon(name): name for name in wb.sheetnames}
+    tabs: dict[str, list[dict[str, Any]]] = {}
+    for tab in SYNC_TABS:
+        name = by_canon.get(_canon(tab))
+        if name is None:
+            continue
+        rows = wb[name].iter_rows()
+        header_row = next(rows, None)
+        if header_row is None:
+            tabs[tab] = []
+            continue
+        headers = [_cell_text(c) for c in header_row]
+        records: list[dict[str, Any]] = []
+        for row in rows:
+            values = [_cell_text(c) for c in row]
+            if not any(values):
+                continue
+            records.append({h: (values[i] if i < len(values) else "") for i, h in enumerate(headers) if h})
+        tabs[tab] = records
+    wb.close()
+    return tabs
+
+
+def download_sheet_xlsx(spreadsheet_id: str) -> bytes:
+    """Baixa a planilha compartilhada por link ('qualquer pessoa com o link: leitor') como XLSX."""
+    from app.services.http import safe_get
+
+    url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=xlsx"
+    max_bytes = get_settings().max_upload_mb * 1024 * 1024
+    resp = safe_get(url, timeout=60, max_bytes=max_bytes)
+    ctype = resp.headers.get("content-type", "")
+    if resp.status_code in (401, 403, 404) or "text/html" in ctype:
+        raise PermissionError("planilha não acessível pelo link: compartilhe como 'Qualquer pessoa com o link "
+                              "(leitor)' ou use o upload do arquivo")
+    if resp.status_code != 200:
+        raise RuntimeError(f"Google Sheets respondeu HTTP {resp.status_code}")
+    return resp.content
+
+
 def read_sheet_tabs(service_account_file: str, spreadsheet_id: str) -> dict[str, list[dict[str, Any]]]:
     """Lê as abas de sincronização com gspread (somente leitura). Valores são mantidos como texto."""
     import gspread
@@ -540,23 +619,23 @@ def read_sheet_tabs(service_account_file: str, spreadsheet_id: str) -> dict[str,
     return tabs
 
 
-def sync_from_sheets(db: Session, *, triggered_by: str) -> SheetSyncRun:
-    """Executa a sincronização e grava SheetSyncRun. Não comita."""
-    run = SheetSyncRun(status="running", triggered_by=triggered_by, stats={}, errors=[])
-    db.add(run)
-    db.flush()
+def cases_source(db: Session) -> dict[str, Any]:
+    """Fonte ativa da biblioteca de cases: link (configurado no app) > service account (env) > nenhuma."""
+    from app.services.settings_store import get_setting
+
+    link = str(get_setting(db, "cases.sheet_link") or "").strip()
+    if link and parse_sheet_link(link):
+        return {"type": "link", "link": link, "spreadsheet_id": parse_sheet_link(link)}
     s = get_settings()
-    if not s.google_service_account_file or not s.cases_spreadsheet_id:
-        run.status = "nao_configurado"
-        run.errors = ["Google Sheets não configurado: defina V4SI_GOOGLE_SERVICE_ACCOUNT_FILE e "
-                      "V4SI_CASES_SPREADSHEET_ID"]
-        run.finished_at = datetime.now(UTC)
-        return run
-    try:
-        tabs = read_sheet_tabs(s.google_service_account_file, s.cases_spreadsheet_id)
-    except Exception as e:  # gspread/auth/rede: registra sem expor credenciais
+    if s.google_service_account_file and s.cases_spreadsheet_id:
+        return {"type": "service_account", "spreadsheet_id": s.cases_spreadsheet_id}
+    return {"type": "nenhuma"}
+
+
+def _finish(run: SheetSyncRun, tabs: dict[str, list[dict[str, Any]]], db: Session) -> SheetSyncRun:
+    if not tabs:
         run.status = "falha"
-        run.errors = [f"leitura da planilha falhou: {type(e).__name__}"]
+        run.errors = [f"nenhuma aba reconhecida; esperado: {', '.join(SYNC_TABS)}"]
         run.finished_at = datetime.now(UTC)
         return run
     result = apply_sheet_data(db, tabs)
@@ -566,3 +645,47 @@ def sync_from_sheets(db: Session, *, triggered_by: str) -> SheetSyncRun:
     run.status = "com_erros" if has_problems else "ok"
     run.finished_at = datetime.now(UTC)
     return run
+
+
+def _fail(run: SheetSyncRun, msg: str) -> SheetSyncRun:
+    run.status = "falha"
+    run.errors = [msg]
+    run.finished_at = datetime.now(UTC)
+    return run
+
+
+def sync_from_upload(db: Session, content: bytes, *, triggered_by: str) -> SheetSyncRun:
+    """Sincroniza a partir de um XLSX enviado pelo admin. Não comita."""
+    run = SheetSyncRun(status="running", triggered_by=triggered_by, stats={}, errors=[])
+    db.add(run)
+    db.flush()
+    try:
+        tabs = read_xlsx_tabs(content)
+    except Exception as e:  # noqa: BLE001 — arquivo corrompido ou não-XLSX
+        return _fail(run, f"arquivo inválido: envie um .xlsx no formato do modelo ({type(e).__name__})")
+    return _finish(run, tabs, db)
+
+
+def sync_from_sheets(db: Session, *, triggered_by: str) -> SheetSyncRun:
+    """Executa a sincronização pela fonte configurada e grava SheetSyncRun. Não comita."""
+    run = SheetSyncRun(status="running", triggered_by=triggered_by, stats={}, errors=[])
+    db.add(run)
+    db.flush()
+    source = cases_source(db)
+    if source["type"] == "nenhuma":
+        run.status = "nao_configurado"
+        run.errors = ["Biblioteca de cases sem fonte: envie a planilha (.xlsx) ou informe o link do Google Sheets "
+                      "em Admin → Cases"]
+        run.finished_at = datetime.now(UTC)
+        return run
+    try:
+        if source["type"] == "link":
+            tabs = read_xlsx_tabs(download_sheet_xlsx(source["spreadsheet_id"]))
+        else:
+            s = get_settings()
+            tabs = read_sheet_tabs(s.google_service_account_file, s.cases_spreadsheet_id)
+    except PermissionError as e:
+        return _fail(run, str(e))
+    except Exception as e:  # gspread/auth/rede: registra sem expor credenciais
+        return _fail(run, f"leitura da planilha falhou: {type(e).__name__}")
+    return _finish(run, tabs, db)

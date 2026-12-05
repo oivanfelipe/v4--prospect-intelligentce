@@ -171,6 +171,7 @@ def normalize_cadastro(raw: dict[str, Any], cnpj: str) -> dict[str, Any]:
         "opcao_simples": _to_bool(_first(raw, "opcao_pelo_simples", "opcao_simples")),
         "capital_social": _to_float(_first(raw, "capital_social")),
         "natureza_juridica": _first(raw, "natureza_juridica"),
+        "codigo_natureza_juridica": re.sub(r"\D", "", str(_first(raw, "codigo_natureza_juridica") or "")) or None,
         "cnae_principal": cnae_principal,
         "cnaes_secundarios": secundarios,
         "municipio": _first(raw, "municipio", "descricao_municipio"),

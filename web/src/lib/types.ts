@@ -596,11 +596,18 @@ export interface CaseRow {
   updated_at?: string | null;
 }
 
+export interface CasesSource {
+  type: "link" | "service_account" | "nenhuma";
+  link?: string;
+  spreadsheet_id?: string;
+  last_run: (CaseSyncRun & { finished_at: string | null }) | null;
+}
+
 export interface CaseSyncRun {
   id: number;
-  started_at: string | null;
-  finished_at: string | null;
-  status: "ok" | "erro" | "executando" | string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  status: "ok" | "com_erros" | "falha" | "nao_configurado" | "running" | string;
   stats: Record<string, unknown> | null;
   errors: unknown;
   triggered_by?: string | null;

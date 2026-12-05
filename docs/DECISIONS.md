@@ -17,3 +17,7 @@
 | D13 | 2026-12-05 | Fonte IBM Plex Sans (identidade atual do site da V4) | Fonte institucional encontrada no site oficial | Sim |
 | D14 | 2026-12-05 | Cookie httpOnly JWT para humanos; API key (hash SHA-256, prefixo) com escopos para agentes | Simplicidade + revogação | — |
 | D15 | 2026-12-05 | Valores de enums em pt-BR snake_case como VARCHAR | Evolução sem migração de tipo enum | — |
+| D16 | 2026-12-05 | Natureza jurídica de administração pública (grupo 1), sem fins lucrativos (3) e organização internacional (5) = inelegível confirmado, acima até de faturamento manual | Decisão do solicitante: fora do ICP | Sim (`qualification.excluded_legal_nature_*`) |
+| D17 | 2026-12-05 | MEI = inelegível confirmado; ME = provável inelegível (suspensa para revisão); pesos 30/25/20/10/10/5 e A exige completude ≥ 60% | Confirmado pelo solicitante | Sim (Admin → Qualificação) |
+| D18 | 2026-12-05 | Cases por upload de .xlsx ou link do Google Sheets (export público), além da service account; biblioteca opcional | Dispensa credencial Google; app funciona sem cases | Sim |
+| D19 | 2026-12-05 | Groq: limites confirmados na documentação oficial (gpt-oss-120b, gpt-oss-20b, qwen3.8-27b: 30 RPM, 1K RPD, 8K TPM, 200K TPD) | Orçamento diário `llm.daily_token_budget_per_model = 200000` | Sim |

@@ -10,11 +10,14 @@ A stack é **independente**: projeto Compose `v4si`, rede `v4si_net`, volumes `v
 ```bash
 git clone <repo> /opt/v4si && cd /opt/v4si
 cp .env.example .env && nano .env            # preencher segredos
-mkdir -p secrets && chmod 700 secrets        # service-account.json, google-ads.yaml (opcionais)
+mkdir -p secrets && chmod 700 secrets        # google-ads.yaml, service-account.json (opcionais)
+sudo chown -R 10001:10001 secrets             # o container roda como uid 10001 e precisa ler os arquivos
 docker compose -f infra/docker-compose.yml up -d --build
 docker compose -f infra/docker-compose.yml exec api python -m app.cli seed     # referências, conhecimento V4
 docker compose -f infra/docker-compose.yml logs -f worker
 ```
+> No `.env`, comentários ficam em linha própria (nunca depois do valor) e a senha do Postgres aparece literalmente em `V4SI_DATABASE_URL` (use só letras e números).
+
 O administrador inicial é criado a partir de `V4SI_BOOTSTRAP_ADMIN_EMAIL/PASSWORD` se não houver usuários.
 
 ## Publicação

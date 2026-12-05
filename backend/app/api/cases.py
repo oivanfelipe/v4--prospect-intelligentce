@@ -1,25 +1,28 @@
-"""Cases, indicadores e sincronização com Google Sheets.
+"""Cases, indicadores e sincronização (upload de XLSX, link do Google Sheets ou service account).
 
 Visibilidade:
 - Operador: só cases ativos, com disclosure_authorized e não fictícios; sem client_name (usa public_name);
   só indicadores autorizados; sem validation_errors nem notas de cálculo.
 - Admin: tudo, inclusive validation_errors, calc_notes e histórico de sincronização.
 """
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.enums import Role
 from app.models import Case, CaseMetric, CommercialArgument, IcpCriterion, SheetSyncRun, User
 from app.security import get_current_user, require_admin
 from app.services.audit import audit
 from app.services.case_metrics import format_metric_for_context
-from app.services.sheets_sync import sync_from_sheets
+from app.services.settings_store import set_setting
+from app.services.sheets_sync import cases_source, parse_sheet_link, sync_from_sheets, sync_from_upload
 
 router = APIRouter()
 TEMPLATE_PATH = Path(__file__).resolve().parents[2] / "templates" / "cases_template.xlsx"
@@ -104,7 +107,60 @@ def sync_cases(db: Session = Depends(get_db), admin: User = Depends(require_admi
     run = sync_from_sheets(db, triggered_by=f"user:{admin.id}")
     audit(db, "cases.sync", actor_id=admin.id, entity="sheet_sync_run", entity_id=run.id, status=run.status)
     db.commit()
+    return _run_out(run)
+
+
+def _run_out(run: SheetSyncRun) -> dict[str, Any]:
     return {"id": run.id, "status": run.status, "stats": run.stats, "errors": run.errors}
+
+
+class CasesSourceIn(BaseModel):
+    link: str = Field(min_length=1, max_length=500)
+
+
+@router.get("/cases/source")
+def get_source(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    src = cases_source(db)
+    last = db.scalars(select(SheetSyncRun).order_by(SheetSyncRun.id.desc()).limit(1)).first()
+    return src | {"last_run": None if last is None else _run_out(last) | {"finished_at": last.finished_at,
+                                                                         "triggered_by": last.triggered_by}}
+
+
+@router.put("/cases/source")
+def set_source(body: CasesSourceIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    if not parse_sheet_link(body.link):
+        raise HTTPException(422, "Link inválido: use o endereço da planilha do Google Sheets "
+                                 "(https://docs.google.com/spreadsheets/d/...)")
+    set_setting(db, "cases.sheet_link", body.link.strip(), user_id=admin.id)
+    db.flush()
+    run = sync_from_sheets(db, triggered_by=f"user:{admin.id}")
+    audit(db, "cases.source_link", actor_id=admin.id, entity="sheet_sync_run", entity_id=run.id, status=run.status)
+    db.commit()
+    return _run_out(run)
+
+
+@router.delete("/cases/source")
+def clear_source(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    set_setting(db, "cases.sheet_link", "", user_id=admin.id)
+    audit(db, "cases.source_cleared", actor_id=admin.id, entity="app_setting", entity_id=None)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/cases/upload")
+def upload_cases(file: UploadFile = File(...), db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    filename = PurePath(file.filename or "").name or "arquivo"
+    if PurePath(filename).suffix.lower() != ".xlsx":
+        raise HTTPException(422, "Envie a planilha em .xlsx (no Google Sheets: Arquivo → Fazer download → .xlsx)")
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    content = file.file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(413, f"Arquivo acima do limite de {get_settings().max_upload_mb} MB")
+    run = sync_from_upload(db, content, triggered_by=f"upload:user:{admin.id}")
+    audit(db, "cases.upload", actor_id=admin.id, entity="sheet_sync_run", entity_id=run.id, status=run.status,
+          filename=filename)
+    db.commit()
+    return _run_out(run)
 
 
 @router.get("/arguments")
