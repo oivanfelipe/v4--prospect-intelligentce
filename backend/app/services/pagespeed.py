@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.services.http import QuotaExceeded, cache_get, cache_put, record_usage
 
-PSI_URL = "https://www.googleapis.com/pagespeed/online/v5/runPagespeed"
+PSI_URL = "https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed"
 CACHE_DAYS = 30
 TIMEOUT_S = 60.0
 CACHE_KEY = "{url}|mobile|performance,seo"

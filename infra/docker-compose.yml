@@ -36,7 +36,7 @@ services:
     networks: [v4si_net]
 
   web:
-    build: {context: ../web}
+    build: {context: ../web, args: {API_INTERNAL_URL: "http://api:8000"}}
     container_name: v4si_web
     environment:
       API_INTERNAL_URL: http://api:8000
