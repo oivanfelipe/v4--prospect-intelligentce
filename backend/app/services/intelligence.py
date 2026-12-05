@@ -40,6 +40,8 @@ FIXED_RULES = (
     "Separe fato (com fonte em key_evidence), hipótese (a validar) e desconhecido (unknown_information).",
     "Ausência de tag ou de ferramenta NÃO significa ausência de investimento: transforme em pergunta de validação.",
     "Em recommended_cases cite somente case_code presentes em <dados_externos>; se nenhum se aplica, lista vazia.",
+    "Em applicable_solutions use SOMENTE nomes de catalogo_solucoes_v4 (no máximo 3, as mais relevantes).",
+    "validation_questions (3 a 6), opening_direction e suggested_opening são obrigatórios e não podem ficar vazios.",
     "Faturamento só é conhecido se houver informação confirmada. Capital social NÃO é faturamento.",
     "Volume de buscas indica interesse, não compradores.",
     "suggested_opening: curta, sem promessas de resultado e sem preços.",
@@ -359,6 +361,7 @@ def build_context(db: Session, company: Company, *, corrections: dict[str, Any] 
             "score": company.score, "completude": round(float(company.completeness or 0), 2),
             "prioridade": company.priority, "confianca": company.confidence,
         }),
+        ("catalogo_solucoes_v4", list(get_setting(db, "v4.solutions") or [])),
         ("informacoes_manuais_autorizadas_para_ia", _manual_block(db, company, snap)),
         ("evidencias", _evidence_block(db, company, mkt)),
         ("cases_recomendaveis", _cases_block(db, company, snap)),
@@ -420,6 +423,24 @@ def _clean_opening(text: str, ctx_numbers: set[str]) -> tuple[str, list[str]]:
     return " ".join(kept)[:600], sorted(notes)
 
 
+def _canonical_solutions(items: list[Any], catalog: list[str]) -> tuple[list[Any], list[str]]:
+    """Mantém só soluções do catálogo oficial da V4, normalizando o nome; descarta as inventadas."""
+    if not catalog:
+        return list(items), []
+    from rapidfuzz import fuzz
+
+    from app.services.normalize import name_key
+    kept, notes = [], []
+    for it in items:
+        name = getattr(it, "solution", None) or (it.get("solution") if isinstance(it, dict) else "")
+        best = max(catalog, key=lambda c: fuzz.token_sort_ratio(name_key(c) or "", name_key(name) or ""))
+        if fuzz.token_sort_ratio(name_key(best) or "", name_key(name) or "") >= 85:
+            kept.append(it.model_copy(update={"solution": best}) if hasattr(it, "model_copy") else {**it, "solution": best})
+        else:
+            notes.append(f"solução fora do catálogo V4 removida: {name[:60]}")
+    return kept, notes
+
+
 def postvalidate(output: IntelligenceOutput, ctx: dict[str, Any], *, completeness: float,
                  revenue_confirmed: bool) -> IntelligenceOutput:
     notes: list[str] = []
@@ -436,9 +457,11 @@ def postvalidate(output: IntelligenceOutput, ctx: dict[str, Any], *, completenes
     confidence = output.confidence
     if completeness < 0.6 and confidence == "alta":
         confidence = "media"
+    solutions, sol_notes = _canonical_solutions(output.applicable_solutions, ctx.get("catalogo_solucoes_v4") or [])
+    notes += sol_notes
     restrictions = list(dict.fromkeys(list(output.restrictions) + notes))
     return output.model_copy(update={
-        "recommended_cases": cases, "suggested_opening": opening, "unknown_information": unknown[:12],
+        "applicable_solutions": solutions, "recommended_cases": cases, "suggested_opening": opening, "unknown_information": unknown[:12],
         "confidence": confidence, "restrictions": restrictions[:10],
     })
 

@@ -397,6 +397,11 @@ def _discover_site(db: Session, company: Company, diag: dict[str, Any]) -> dict[
             continue
         ptype = next((t for k, t in PAGE_TYPE_BY_KEYWORD if k in blob), "outro")
         queue.append((url, ptype))
+    # páginas legais concentram o CNPJ: visitar primeiro (ordem estável para empates)
+    rank = {"privacidade": 0, "termos": 1, "contato": 2, "sobre": 3}
+    seen_q: set[str] = set()
+    queue = [q for q in sorted(queue, key=lambda q: rank.get(q[1], 9))
+             if not (q[0].rstrip("/") in seen_q or seen_q.add(q[0].rstrip("/")))]
     pages_done = 1
     for url, ptype in queue:
         if pages_done >= SITE_MAX_PAGES:

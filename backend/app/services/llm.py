@@ -333,6 +333,7 @@ def _complete(db: Session, messages: list[dict[str, str]], max_out: int, company
                 meta["tokens_in"] += t_in
                 meta["tokens_out"] += t_out
                 try:
+                    meta["finish_reason"] = body["choices"][0].get("finish_reason")
                     return str(body["choices"][0]["message"]["content"] or "")
                 except (KeyError, IndexError, TypeError):
                     raise LLMError("Groq devolveu resposta sem conteúdo") from None
@@ -364,8 +365,16 @@ def chat_json(db: Session, *, messages: list[dict[str, str]], schema: type[BaseM
     max_out = int(max_output_tokens or get_setting(db, "llm.max_output_tokens"))
     meta: dict[str, Any] = {"model": None, "tokens_in": 0, "tokens_out": 0, "attempts": 0, "repairs": 0}
     msgs = [dict(m) for m in messages]
+    expanded = False
     while True:
         content = _complete(db, msgs, max_out, company_id, stage, meta)
+        if meta.get("finish_reason") == "length" and not expanded:
+            # resposta cortada pelo limite (o raciocínio oculto do gpt-oss também consome max_tokens)
+            expanded = True
+            max_out = max(max_out, int(get_setting(db, "llm.max_output_tokens_retry")))
+            meta["expansions"] = meta.get("expansions", 0) + 1
+            log.info("saída da IA truncada; repetindo com max_tokens=%s", max_out)
+            continue
         try:
             return schema.model_validate(extract_json(content)), meta
         except (ValueError, ValidationError) as exc:

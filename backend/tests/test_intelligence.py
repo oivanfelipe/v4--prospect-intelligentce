@@ -374,3 +374,39 @@ def test_knowledge_block_uses_real_search_when_available(db, make_company):
     block = intel._knowledge_block(db, c, None, snap)
     assert block and block["trechos"][0]["titulo"] == "Guia de saúde"
     assert snap["chunks"]
+
+
+def test_postvalidate_keeps_only_catalog_solutions():
+    from app.schemas.intelligence import IntelligenceOutput
+    from app.services.intelligence import postvalidate
+    out = IntelligenceOutput.model_validate({
+        "applicable_solutions": [{"solution": "Consultoria de Funil de Vendas e Performance", "why": "x"},
+                                 {"solution": "midia paga", "why": "y"},
+                                 {"solution": "Consultoria de Vendas", "why": "z"}]})
+    ctx = {"catalogo_solucoes_v4": ["Mídia Paga", "CRM", "Consultoria de vendas"]}
+    res = postvalidate(out, ctx, completeness=0.9, revenue_confirmed=True)
+    assert [s.solution for s in res.applicable_solutions] == ["Mídia Paga", "Consultoria de vendas"]
+    assert any("fora do catálogo" in r for r in res.restrictions)
+
+
+def test_chat_json_retries_when_truncated(db, monkeypatch):
+    from pydantic import BaseModel
+
+    from app.services import llm
+    calls = []
+
+    def fake_complete(db_, msgs, max_out, company_id, stage, meta):
+        calls.append(max_out)
+        if len(calls) == 1:
+            meta["finish_reason"] = "length"
+            return '{"a": '
+        meta["finish_reason"] = "stop"
+        return '{"a": 1}'
+
+    class S(BaseModel):
+        a: int
+
+    monkeypatch.setattr(llm, "_complete", fake_complete)
+    monkeypatch.setattr(llm.get_settings(), "groq_api_key", "x", raising=False)
+    obj, meta = llm.chat_json(db, messages=[{"role": "user", "content": "x"}], schema=S, max_output_tokens=100)
+    assert obj.a == 1 and calls[1] > calls[0] and meta["expansions"] == 1

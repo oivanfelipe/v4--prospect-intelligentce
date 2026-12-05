@@ -27,8 +27,12 @@ DEFAULTS: dict[str, Any] = {
     "processing.min_priority_for_demand": 50,
     "processing.min_priority_for_intelligence": 0,
     "llm.max_input_tokens": 3500,
-    "llm.max_output_tokens": 1400,
+    "llm.max_output_tokens": 2400,
+    "llm.max_output_tokens_retry": 3600,  # nova tentativa quando a resposta vem truncada (finish_reason=length)
     "llm.safety_margin": 0.15,
+    # catálogo oficial (site v4company.com/solucoes, coletado em 2026-12-05). A IA só pode citar estes nomes.
+    "v4.solutions": ["Assessoria de marketing digital", "Mídia Paga", "Criativos", "Páginas", "CRM",
+                     "Consultoria de vendas"],
     "llm.daily_token_budget_per_model": 200_000,
     "llm.default_tpm": 8000,  # limite de tokens/minuto usado até o primeiro header da Groq
     "llm.default_rpd": 1000,  # limite de requisições/dia usado até o primeiro header da Groq
