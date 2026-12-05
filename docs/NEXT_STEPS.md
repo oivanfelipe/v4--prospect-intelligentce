@@ -1,6 +1,6 @@
 # O que depende de você
 
-Tudo o que era possível sem acesso à sua infraestrutura e às suas credenciais já está pronto, testado (431 testes automatizados) e validado de ponta a ponta com empresas reais (BrasilAPI → crawler → score → Groq). O que falta está abaixo, em ordem de execução.
+Tudo o que era possível sem acesso à sua infraestrutura e às suas credenciais já está pronto, testado (433 testes automatizados) e validado de ponta a ponta com empresas reais (BrasilAPI → crawler → score → Groq). O que falta está abaixo, em ordem de execução.
 
 ## 1. Decisões rápidas (5 min)
 | # | Decisão | Padrão adotado | Onde mudar |
